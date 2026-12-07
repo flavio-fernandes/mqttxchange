@@ -317,6 +317,12 @@ impl Document {
         path: &str,
         env: &impl Fn(&str) -> Option<String>,
     ) -> Result<(), ConfigError> {
+        // Never turn keys inside a malformed credential into diagnostic field paths.
+        if matches!(path.rsplit('.').next(), Some("username" | "password"))
+            && !value.is_string()
+        {
+            return Err(self.error(path, "expected credential string (no silent type coercions)"));
+        }
         let origin = self.origin(path);
         self.origins.entry(path.to_owned()).or_insert(origin);
         match value {

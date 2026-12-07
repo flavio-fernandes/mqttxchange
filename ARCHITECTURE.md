@@ -26,7 +26,9 @@ alias fields fall back to that coordinate). A shape check prevents Serde string
 coercion and gives safe, field-specific errors without quoting credential values.
 Resolved numeric/boolean fields are interpreted by field type, while string
 fields stay strings; indirection cannot inject collections or recurse. Diagnostics
-never quote YAML parser errors, which could contain secrets.
+never quote YAML parser errors, which could contain secrets. Credential collections
+are rejected before traversal so their keys cannot leak through diagnostic paths;
+the generated-secret regression was demonstrated failing before this guard.
 
 Credentials use `Zeroizing<String>` ownership. Source YAML is also zeroized after
 parsing; no promise is made that a general-purpose YAML parser erases all its
