@@ -63,6 +63,7 @@ fn parser_errors_and_wrong_credential_types_do_not_echo_values() {
     for input in [
         format!("- name: edge\n  host: broker-a.invalid\n  password: [{generated}]\n"),
         format!("- name: edge\n  host: broker-a.invalid\n  password: [\"{generated}\"\n"),
+        format!("- name: edge\n  host: broker-a.invalid\n  password:\n    {generated}: ${{UNSET}}\n"),
     ] {
         fs::write(&brokers, input).unwrap();
         let error = Snapshot::load_with_env(&brokers, &rules, &|_| None)
