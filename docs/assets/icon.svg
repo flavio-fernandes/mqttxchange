@@ -1,0 +1,40 @@
+<!-- icon.svg | mqttxchange v3 -->
+<svg xmlns="http://www.w3.org/2000/svg"
+     version="1.1"
+     viewBox="0 0 256 256">
+  <title>mqttxchange</title>
+  <desc>Grand Central Terminal brass clock
+    on a rounded teal background.</desc>
+
+  <!-- Terminal teal background -->
+  <path fill="#19535A"
+        d="M44 0H212
+           A44 44 0 0 1 256 44
+           V212A44 44 0 0 1 212 256
+           H44A44 44 0 0 1 0 212
+           V44A44 44 0 0 1 44 0Z"/>
+
+  <!-- Bold brass clock rim -->
+  <circle cx="128" cy="128" r="96"
+          fill="none"
+          stroke="#C9A227"
+          stroke-width="14"/>
+
+  <!-- Inner ring -->
+  <circle cx="128" cy="128" r="79"
+          fill="none"
+          stroke="#C9A227"
+          stroke-width="5"/>
+
+  <!-- Cardinal ticks and clock hands -->
+  <path d="M128 62V76
+           M194 128H180
+           M128 194V180
+           M62 128H76
+           M94 96L128 128L162 86"
+        fill="none"
+        stroke="#C9A227"
+        stroke-width="12"
+        stroke-linecap="round"
+        stroke-linejoin="round"/>
+</svg>

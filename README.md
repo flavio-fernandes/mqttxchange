@@ -1,4 +1,9 @@
-<!-- Logo goes here once it is drawn: docs/assets/logo.svg -->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img src="docs/assets/logo.svg" alt="mqttxchange" width="520">
+  </picture>
+</p>
 
 # mqttxchange
 

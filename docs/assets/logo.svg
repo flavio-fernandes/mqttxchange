@@ -1,0 +1,154 @@
+<!-- logo.svg | mqttxchange v3.1 -->
+<svg xmlns="http://www.w3.org/2000/svg"
+     version="1.1"
+     viewBox="0 0 960 256">
+  <title>mqttxchange</title>
+  <desc>Grand Central Terminal brass clock on a rounded teal
+    background, alongside the mqttxchange wordmark.</desc>
+
+  <!-- Terminal teal background -->
+    <path fill="#19535A"
+          d="M44 0H212
+             A44 44 0 0 1 256 44
+             V212A44 44 0 0 1 212 256
+             H44A44 44 0 0 1 0 212
+             V44A44 44 0 0 1 44 0Z"/>
+  <!-- Bold brass clock rim -->
+  <circle cx="128" cy="128" r="96"
+            fill="none"
+            stroke="#C9A227"
+            stroke-width="14"/>
+
+    <!-- Inner ring -->
+    <circle cx="128" cy="128" r="79"
+            fill="none"
+            stroke="#C9A227"
+            stroke-width="5"/>
+
+    <!-- Cardinal ticks and clock hands -->
+    <path d="M128 62V76
+             M194 128H180
+             M128 194V180
+             M62 128H76
+             M94 96L128 128L162 86"
+          fill="none"
+          stroke="#C9A227"
+          stroke-width="12"
+          stroke-linecap="round"
+          stroke-linejoin="round"/>
+
+  <!-- Original v2 outlined wordmark, unchanged -->
+    <g transform="translate(280 89)"
+       fill="#19535A"
+       fill-rule="evenodd">
+
+      <!-- m -->
+      <path d="M0 70V4H11V13Q18 3 30 3
+               Q41 3 46 15Q54 3 66 3
+               Q76 3 76 22V70H64V28
+               Q64 15 55 15Q44 15 44 30
+               V70H32V28Q32 15 22 15
+               Q12 15 12 30V70Z"/>
+
+      <!-- q -->
+      <path transform="translate(85 0)"
+            d="M42 4H54V95H42V61
+               C37 68 30 71 21 71
+               C7 71 0 57 0 37
+               C0 17 8 3 23 3
+               C31 3 37 7 42 13Z
+               M42 37C42 22 36 15 27 15
+               C17 15 12 23 12 37
+               C12 51 17 59 27 59
+               C36 59 42 51 42 37Z"/>
+
+      <!-- t -->
+      <path transform="translate(148 0)"
+            d="M10 -12H22V4H37V15H22V49
+               Q22 60 31 60H37V70H28
+               Q10 70 10 51V15H0V4H10Z"/>
+
+      <!-- t -->
+      <path transform="translate(194 0)"
+            d="M10 -12H22V4H37V15H22V49
+               Q22 60 31 60H37V70H28
+               Q10 70 10 51V15H0V4H10Z"/>
+
+      <!-- x -->
+      <path transform="translate(240 0)"
+            d="M0 4H14L28 27L42 4H55
+               L35 36L55 70H41L27 46
+               L13 70H0L20 37Z"/>
+
+      <!-- c -->
+      <path transform="translate(304 0)"
+            d="M51 12L44 22
+               C39 17 34 15 28 15
+               C17 15 12 24 12 37
+               C12 50 18 59 28 59
+               C34 59 40 56 44 51
+               L51 60C45 67 37 71 27 71
+               C10 71 0 57 0 37
+               C0 17 11 3 28 3
+               C37 3 45 6 51 12Z"/>
+
+      <!-- h -->
+      <path transform="translate(364 0)"
+            d="M0 -17H12V13
+               C17 6 24 3 32 3
+               C46 3 53 12 53 27
+               V70H41V29
+               C41 19 37 15 29 15
+               C19 15 12 23 12 34V70H0Z"/>
+
+      <!-- a -->
+      <path transform="translate(426 0)"
+            d="M42 4H54V70H42V61
+               C37 68 30 71 21 71
+               C7 71 0 57 0 37
+               C0 17 8 3 23 3
+               C31 3 37 7 42 13Z
+               M42 37C42 22 36 15 27 15
+               C17 15 12 23 12 37
+               C12 51 17 59 27 59
+               C36 59 42 51 42 37Z"/>
+
+      <!-- n -->
+      <path transform="translate(489 0)"
+            d="M0 4H12V13
+               C17 6 24 3 32 3
+               C46 3 53 12 53 27
+               V70H41V29
+               C41 19 37 15 29 15
+               C19 15 12 23 12 34V70H0Z"/>
+
+      <!-- g -->
+      <path transform="translate(551 0)"
+            d="M42 4H54V67
+               C54 85 45 95 27 95
+               C17 95 8 92 1 86L7 76
+               C13 81 20 84 27 84
+               C37 84 42 79 42 68V61
+               C37 67 30 70 22 70
+               C7 70 0 56 0 37
+               C0 17 8 3 23 3
+               C31 3 37 7 42 13Z
+               M42 37C42 22 36 15 27 15
+               C17 15 12 23 12 37
+               C12 51 17 59 27 59
+               C36 59 42 51 42 37Z"/>
+
+      <!-- e -->
+      <path transform="translate(614 0)"
+            d="M54 42H12
+               C13 53 19 60 30 60
+               C37 60 43 57 47 52L53 61
+               C47 68 39 71 29 71
+               C11 71 0 58 0 37
+               C0 17 11 3 28 3
+               C45 3 54 16 54 35Z
+               M12 32H42
+               C41 21 36 14 28 14
+               C19 14 14 21 12 32Z"/>
+    </g>
+</svg>
