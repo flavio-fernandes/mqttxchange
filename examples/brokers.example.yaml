@@ -1,0 +1,23 @@
+# Two broker endpoints; no broker connection is made by --check.
+# The root can also be a bare list. Unknown keys are errors.
+brokers:
+  - name: edge                    # Unique reference name, up to 64 ASCII characters.
+    host: broker-a.invalid        # Host only, not an mqtt:// URL.
+    port: 1883                    # Defaults to 1883 without TLS.
+    unique: false                 # Share sessions across references.
+    throttle: 10 per 6s            # Ten tokens per six seconds; bare 6s means 1/6s.
+    queue: 200                    # Keep newest messages under pacing.
+    # Optional auth; uncomment and supply both variables before --check:
+    # username: ${MQTTX_EDGE_USER}
+    # password: ${MQTTX_EDGE_PW}
+  - name: hub
+    host: hub.example.invalid     # IPv4 and bare/bracketed IPv6 also work.
+    tls: true                     # System trust store; default port becomes 8883.
+    # Instead of true, an options mapping may specify these local files:
+    # tls:
+    #   ca_file: /etc/mqttxchange/ca.pem
+    #   client_cert: /etc/mqttxchange/cert.pem
+    #   client_key: /etc/mqttxchange/key.pem
+    #   insecure_skip_verify: false
+    # Omitted throttle and queue default to unlimited.
+    # Any scalar supports ${VARIABLE} or file:/path, not partial interpolation.
