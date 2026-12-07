@@ -1,0 +1,37 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Live configuration — NEVER commit these. Only examples/*.example.yaml belong in the repo.
+/brokers.yaml
+/rules.yaml
+brokers.yaml
+rules.yaml
+!examples/**/*.yaml
+
+# Secrets and TLS material of any kind
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.pw
+*.env
+!packaging/mqttxchange.env.example
+
+# Test scratch
+/tests/e2e/.tmp/
+/tests/e2e/out/
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# INTERNAL — this directory is shared with the working notes, which are NOT public.
+# DESIGN.md is the internal spec: it names private hosts and the delivery machinery.
+# Workers read it at ~/shared/mqttxchange/DESIGN.md, never from the repo.
+# The CI hygiene job also fails the build if it is ever tracked.
+DESIGN.md
+.claude/
