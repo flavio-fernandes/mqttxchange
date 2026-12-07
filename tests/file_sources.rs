@@ -1,7 +1,7 @@
 //! Additional file-source and redaction boundary coverage.
 #![allow(clippy::unwrap_used)]
 use mqttxchange::config::Snapshot;
-use std::fs;
+use std::{fmt::Write, fs};
 
 #[cfg(unix)]
 #[test]
@@ -39,7 +39,7 @@ fn file_sources_cover_tls_paths_and_every_rule_field() {
         if index != 0 {
             yaml.push_str("    ");
         }
-        yaml.push_str(&format!("{field}: file:{}\n", target.display()));
+        writeln!(yaml, "{field}: file:{}", target.display()).unwrap();
     }
     fs::write(&rules, yaml).unwrap();
     let snapshot = Snapshot::load_with_env(&brokers, &rules, &|_| None).unwrap();

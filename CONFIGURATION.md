@@ -110,3 +110,6 @@ Run `scripts/ci-local.sh all`: formatting, strict Clippy, locked tests, then the
 explicit `e2e: no tests yet` placeholder. Individual `lint`, `test`, and `e2e`
 modes are also available. Every mode ends with a PASS/FAIL line. `Cargo.lock`
 pins dependencies and the minimum supported Rust version is 1.88.
+
+`scripts/check-examples.sh` demonstrates the same CLI with the committed examples
+and a generated invalid port, asserting exit codes 0 and 1 respectively.
