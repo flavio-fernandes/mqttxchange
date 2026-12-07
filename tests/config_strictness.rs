@@ -207,7 +207,7 @@ fn roots_positions_flow_aliases_and_utf8() {
         "{error}"
     );
     let flow = Fixture::new("[{name: edge, host: broker-a.invalid, port: 0}]", "[]").error();
-    assert!(flow.contains("brokers.yaml:1:43"), "{flow}");
+    assert!(flow.contains("brokers.yaml:1:45"), "{flow}");
     let alias = Fixture::new(
         "- name: edge\n  host: &host broker-a.invalid\n- name: hub\n  host: *host\n",
         "[]",
@@ -358,11 +358,12 @@ fn file_permissions_and_literal_credential_warning() {
         (0o400, "username", true, ""),
     ] {
         fs::set_permissions(&target, fs::Permissions::from_mode(mode)).unwrap();
-        fs::write(
-            fixture.dir.path().join("brokers.yaml"),
-            format!("{BROKERS}    {field}: file:{}\n", target.display()),
-        )
-        .unwrap();
+        let config = if field == "host" {
+            BROKERS.replace("broker-a.invalid", &format!("file:{}", target.display()))
+        } else {
+            format!("{BROKERS}    {field}: file:{}\n", target.display())
+        };
+        fs::write(fixture.dir.path().join("brokers.yaml"), config).unwrap();
         let result = fixture.load();
         if accepted {
             let snapshot = result.unwrap();

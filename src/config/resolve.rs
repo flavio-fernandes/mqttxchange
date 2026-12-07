@@ -65,6 +65,28 @@ struct Frame {
     key: Option<String>,
 }
 
+#[cfg(unix)]
+fn private_credential(mode: u32, owner: u32, user: u32) -> bool {
+    matches!(mode, 0o600 | 0o400) && owner == user
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn credential_modes_and_ownership() {
+    for (mode, owner, user, accepted) in [
+        (0o600, 1000, 1000, true),
+        (0o400, 1000, 1000, true),
+        (0o600, 1001, 1000, false),
+        (0o400, 1001, 1000, false),
+        (0o640, 1000, 1000, false),
+        (0o644, 1000, 1000, false),
+        (0o700, 1000, 1000, false),
+        (0o4600, 1000, 1000, false),
+    ] {
+        assert_eq!(private_credential(mode, owner, user), accepted);
+    }
+}
+
 #[derive(Default)]
 struct Locations {
     frames: Vec<Frame>,
@@ -295,6 +317,8 @@ impl Document {
         path: &str,
         env: &impl Fn(&str) -> Option<String>,
     ) -> Result<(), ConfigError> {
+        let origin = self.origin(path);
+        self.origins.entry(path.to_owned()).or_insert(origin);
         match value {
             Value::Sequence(values) => {
                 for (i, value) in values.iter_mut().enumerate() {
@@ -406,8 +430,7 @@ impl Document {
                 return Err(self.error(field, "file: target must not be world-writable"));
             }
             if credential
-                && (!matches!(mode, 0o600 | 0o400)
-                    || metadata.uid() != rustix::process::geteuid().as_raw())
+                && !private_credential(mode, metadata.uid(), rustix::process::geteuid().as_raw())
             {
                 return Err(self.error(
                     field,
