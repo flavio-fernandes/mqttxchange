@@ -29,11 +29,16 @@ fn file_sources_cover_tls_paths_and_every_rule_field() {
         ("topic", "home/+/temp"),
         ("prefix", "edge:"),
         ("topic_prefix", "site/"),
-    ].iter().enumerate() {
+    ]
+    .iter()
+    .enumerate()
+    {
         let target = dir.path().join(field);
         fs::write(&target, format!("{value}\r\n")).unwrap();
         fs::set_permissions(&target, fs::Permissions::from_mode(0o644)).unwrap();
-        if index != 0 { yaml.push_str("    "); }
+        if index != 0 {
+            yaml.push_str("    ");
+        }
         yaml.push_str(&format!("{field}: file:{}\n", target.display()));
     }
     fs::write(&rules, yaml).unwrap();
@@ -61,7 +66,8 @@ fn parser_errors_and_wrong_credential_types_do_not_echo_values() {
     ] {
         fs::write(&brokers, input).unwrap();
         let error = Snapshot::load_with_env(&brokers, &rules, &|_| None)
-            .unwrap_err().to_string();
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("brokers.yaml:"));
         assert!(!error.contains(&generated));
     }
