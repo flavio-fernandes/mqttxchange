@@ -1,6 +1,6 @@
 //! TLS configuration only; certificate loading for transport comes later.
-use std::path::PathBuf;
 use serde::Deserialize;
+use std::path::PathBuf;
 
 /// System roots (`true`) or explicit TLS options.
 #[derive(Debug, Deserialize)]

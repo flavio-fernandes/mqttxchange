@@ -1,6 +1,10 @@
 //! Broker declarations; endpoint identity is separate from the broker's name.
+use super::{
+    secret::Secret,
+    throttle::{Queue, Throttle},
+    tls::Tls,
+};
 use serde::Deserialize;
-use super::{secret::Secret, throttle::{Queue, Throttle}, tls::Tls};
 
 /// One named broker and its per-session policies.
 #[derive(Debug, Deserialize)]
@@ -33,14 +37,17 @@ impl Broker {
     /// Port including the protocol-dependent default.
     #[must_use]
     pub fn effective_port(&self) -> u16 {
-        self.port.unwrap_or(if self.tls.is_some() { 8883 } else { 1883 })
+        self.port
+            .unwrap_or(if self.tls.is_some() { 8883 } else { 1883 })
     }
 
     /// Normalized endpoint used to catch immediate self-loops, without DNS lookup.
     #[must_use]
     pub fn endpoint(&self) -> (String, u16) {
         let host = self.host.trim_start_matches('[').trim_end_matches(']');
-        let normalized = host.parse::<std::net::IpAddr>().map_or_else(|_| host.to_ascii_lowercase(), |ip| ip.to_string());
+        let normalized = host
+            .parse::<std::net::IpAddr>()
+            .map_or_else(|_| host.to_ascii_lowercase(), |ip| ip.to_string());
         (normalized, self.effective_port())
     }
 }

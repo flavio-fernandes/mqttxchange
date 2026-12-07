@@ -24,7 +24,9 @@ pub enum Throttle {
 #[derive(Debug, thiserror::Error)]
 pub enum ThrottleError {
     /// The numerator is not a positive integer.
-    #[error("expected a positive throttle count in N/duration or N per duration; units: ms, s, m, h")]
+    #[error(
+        "expected a positive throttle count in N/duration or N per duration; units: ms, s, m, h"
+    )]
     Count,
     /// The denominator is not a supported duration.
     #[error(transparent)]
@@ -35,17 +37,32 @@ impl FromStr for Throttle {
     type Err = ThrottleError;
     fn from_str(input: &str) -> Result<Self, Self::Err> {
         let text = input.trim().to_ascii_lowercase();
-        if matches!(text.as_str(), "none" | "unlimited") { return Ok(Self::Unlimited); }
-        let (count, duration) = text.split_once('/').or_else(|| text.split_once(" per ")).unwrap_or(("1", &text));
-        let count = count.trim().parse::<u64>().map_err(|_| ThrottleError::Count)?;
-        if count == 0 { return Err(ThrottleError::Count); }
-        Ok(Self::Limited { count, window: duration.parse()? })
+        if matches!(text.as_str(), "none" | "unlimited") {
+            return Ok(Self::Unlimited);
+        }
+        let (count, duration) = text
+            .split_once('/')
+            .or_else(|| text.split_once(" per "))
+            .unwrap_or(("1", &text));
+        let count = count
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| ThrottleError::Count)?;
+        if count == 0 {
+            return Err(ThrottleError::Count);
+        }
+        Ok(Self::Limited {
+            count,
+            window: duration.parse()?,
+        })
     }
 }
 
 impl<'de> Deserialize<'de> for Throttle {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        String::deserialize(deserializer)?.parse().map_err(serde::de::Error::custom)
+        String::deserialize(deserializer)?
+            .parse()
+            .map_err(serde::de::Error::custom)
     }
 }
 
@@ -67,9 +84,16 @@ pub struct QueueError;
 impl FromStr for Queue {
     type Err = QueueError;
     fn from_str(input: &str) -> Result<Self, Self::Err> {
-        if matches!(input.trim().to_ascii_lowercase().as_str(), "none" | "unlimited") { return Ok(Self::Unlimited); }
+        if matches!(
+            input.trim().to_ascii_lowercase().as_str(),
+            "none" | "unlimited"
+        ) {
+            return Ok(Self::Unlimited);
+        }
         let value = input.trim().parse::<u64>().map_err(|_| QueueError)?;
-        if value == 0 { return Err(QueueError); }
+        if value == 0 {
+            return Err(QueueError);
+        }
         Ok(Self::Limited(value))
     }
 }

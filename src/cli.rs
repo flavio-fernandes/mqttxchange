@@ -1,7 +1,7 @@
 //! CLI and deterministic configuration discovery for offline checking.
-use std::{path::PathBuf, io::IsTerminal};
-use clap::Parser;
 use crate::config::Snapshot;
+use clap::Parser;
+use std::{io::IsTerminal, path::PathBuf};
 
 /// Validate an MQTT exchange configuration without contacting any broker.
 #[derive(Debug, Parser)]
@@ -42,14 +42,28 @@ pub enum CliError {
 ///
 /// # Errors
 /// Returns `NotFound` if no default exists. Explicit and environment paths never fall back.
-pub fn discover(explicit: Option<PathBuf>, kind: &str, env: &impl Fn(&str) -> Option<String>, exists: &impl Fn(&std::path::Path) -> bool) -> Result<PathBuf, CliError> {
-    if let Some(path) = explicit { return Ok(path); }
-    if let Some(path) = env(&format!("MQTTXCHANGE_{}", kind.to_ascii_uppercase())) { return Ok(PathBuf::from(path)); }
+pub fn discover(
+    explicit: Option<PathBuf>,
+    kind: &str,
+    env: &impl Fn(&str) -> Option<String>,
+    exists: &impl Fn(&std::path::Path) -> bool,
+) -> Result<PathBuf, CliError> {
+    if let Some(path) = explicit {
+        return Ok(path);
+    }
+    if let Some(path) = env(&format!("MQTTXCHANGE_{}", kind.to_ascii_uppercase())) {
+        return Ok(PathBuf::from(path));
+    }
     let filename = format!("{kind}.yaml");
     let mut candidates = vec![PathBuf::from(&filename)];
-    if let Some(xdg) = env("XDG_CONFIG_HOME") { candidates.push(PathBuf::from(xdg).join("mqttxchange").join(&filename)); }
+    if let Some(xdg) = env("XDG_CONFIG_HOME") {
+        candidates.push(PathBuf::from(xdg).join("mqttxchange").join(&filename));
+    }
     candidates.push(PathBuf::from("/etc/mqttxchange").join(&filename));
-    candidates.into_iter().find(|path| exists(path)).ok_or(CliError::NotFound(filename))
+    candidates
+        .into_iter()
+        .find(|path| exists(path))
+        .ok_or(CliError::NotFound(filename))
 }
 
 /// Run the currently supported offline command, emitting one-shot lifecycle diagnostics.
@@ -59,15 +73,36 @@ pub fn discover(explicit: Option<PathBuf>, kind: &str, env: &impl Fn(&str) -> Op
 pub fn run(cli: Cli) -> Result<(), CliError> {
     let filter = match cli.log_level {
         Some(level) => tracing_subscriber::EnvFilter::try_new(level),
-        None => tracing_subscriber::EnvFilter::try_new(std::env::var("RUST_LOG").unwrap_or_else(|_| "info".to_owned())),
-    }.map_err(|_| CliError::Logging)?;
-    tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).with_ansi(std::io::stderr().is_terminal()).without_time().try_init().map_err(|_| CliError::Logging)?;
-    if !cli.check { return Err(CliError::RuntimeUnavailable); }
+        None => tracing_subscriber::EnvFilter::try_new(
+            std::env::var("RUST_LOG").unwrap_or_else(|_| "info".to_owned()),
+        ),
+    }
+    .map_err(|_| CliError::Logging)?;
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .with_ansi(std::io::stderr().is_terminal())
+        .without_time()
+        .try_init()
+        .map_err(|_| CliError::Logging)?;
+    if !cli.check {
+        return Err(CliError::RuntimeUnavailable);
+    }
     let env = |name: &str| std::env::var(name).ok();
     let brokers = discover(cli.brokers, "brokers", &env, &|p| p.is_file())?;
     let rules = discover(cli.rules, "rules", &env, &|p| p.is_file())?;
     let snapshot = Snapshot::load(&brokers, &rules)?;
-    tracing::info!(broker = "", session = "", rule = "", topic = "", bytes = 0, dir = "", brokers = snapshot.brokers.len(), rules = snapshot.rules.len(), "configuration validated; offline check complete");
+    tracing::info!(
+        broker = "",
+        session = "",
+        rule = "",
+        topic = "",
+        bytes = 0,
+        dir = "",
+        brokers = snapshot.brokers.len(),
+        rules = snapshot.rules.len(),
+        "configuration validated; offline check complete"
+    );
     for warning in &snapshot.warnings {
         tracing::warn!(broker = "", session = "", rule = "", topic = "", bytes = 0, dir = "", diagnostic = %warning, "configuration warning; startup permitted");
     }

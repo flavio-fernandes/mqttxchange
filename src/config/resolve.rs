@@ -1,8 +1,16 @@
 //! Resolve scalar indirection once, retaining original YAML positions and provenance.
-use std::{collections::BTreeMap, fs::File, io::Read, path::{Path, PathBuf}};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 use serde::de::DeserializeOwned;
-use yaml_rust2::{parser::{Event, MarkedEventReceiver, Parser}, scanner::Marker};
+use yaml_rust2::{
+    parser::{Event, MarkedEventReceiver, Parser},
+    scanner::Marker,
+};
 use yaml_serde::Value;
 use zeroize::Zeroizing;
 
@@ -41,7 +49,13 @@ pub struct Origin {
 }
 
 impl Default for Origin {
-    fn default() -> Self { Self { line: 1, column: 1, source: Source::Literal } }
+    fn default() -> Self {
+        Self {
+            line: 1,
+            column: 1,
+            source: Source::Literal,
+        }
+    }
 }
 
 struct Frame {
@@ -63,10 +77,20 @@ impl MarkedEventReceiver for Locations {
             self.frames.pop();
             return;
         }
-        if !matches!(event, Event::Scalar(..) | Event::Alias(_) | Event::SequenceStart(..) | Event::MappingStart(..)) { return; }
+        if !matches!(
+            event,
+            Event::Scalar(..)
+                | Event::Alias(_)
+                | Event::SequenceStart(..)
+                | Event::MappingStart(..)
+        ) {
+            return;
+        }
         if let Some(frame) = self.frames.last_mut() {
             if !frame.sequence && frame.key.is_none() {
-                if let Event::Scalar(key, ..) = event { frame.key = Some(key); }
+                if let Event::Scalar(key, ..) = event {
+                    frame.key = Some(key);
+                }
                 return;
             }
         }
@@ -77,12 +101,30 @@ impl MarkedEventReceiver for Locations {
                 path
             } else {
                 let key = frame.key.take().unwrap_or_default();
-                if frame.path.is_empty() { key } else { format!("{}.{key}", frame.path) }
+                if frame.path.is_empty() {
+                    key
+                } else {
+                    format!("{}.{key}", frame.path)
+                }
             }
-        } else { String::new() };
-        self.positions.insert(path.clone(), Origin { line: mark.line(), column: mark.col() + 1, source: Source::Literal });
+        } else {
+            String::new()
+        };
+        self.positions.insert(
+            path.clone(),
+            Origin {
+                line: mark.line(),
+                column: mark.col() + 1,
+                source: Source::Literal,
+            },
+        );
         if matches!(event, Event::SequenceStart(..) | Event::MappingStart(..)) {
-            self.frames.push(Frame { path, sequence: matches!(event, Event::SequenceStart(..)), next: 0, key: None });
+            self.frames.push(Frame {
+                path,
+                sequence: matches!(event, Event::SequenceStart(..)),
+                next: 0,
+                key: None,
+            });
         }
     }
 }
@@ -97,25 +139,77 @@ pub(crate) struct Document {
 }
 
 impl Document {
-    pub fn read(path: &Path, root: &str, env: &impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
-        let mut file = File::open(path).map_err(|_| ConfigError::at(path, "", &Origin::default(), "cannot read configuration file"))?;
-        let metadata = file.metadata().map_err(|_| ConfigError::at(path, "", &Origin::default(), "cannot inspect configuration permissions"))?;
+    pub fn read(
+        path: &Path,
+        root: &str,
+        env: &impl Fn(&str) -> Option<String>,
+    ) -> Result<Self, ConfigError> {
+        let mut file = File::open(path).map_err(|_| {
+            ConfigError::at(
+                path,
+                "",
+                &Origin::default(),
+                "cannot read configuration file",
+            )
+        })?;
+        let metadata = file.metadata().map_err(|_| {
+            ConfigError::at(
+                path,
+                "",
+                &Origin::default(),
+                "cannot inspect configuration permissions",
+            )
+        })?;
         let mut text = Zeroizing::new(String::new());
-        file.read_to_string(&mut text).map_err(|_| ConfigError::at(path, "", &Origin::default(), "expected readable UTF-8 YAML"))?;
+        file.read_to_string(&mut text).map_err(|_| {
+            ConfigError::at(path, "", &Origin::default(), "expected readable UTF-8 YAML")
+        })?;
         let value: Value = yaml_serde::from_str(&text).map_err(|e| {
-            let origin = e.location().map_or_else(Origin::default, |p| Origin { line: p.line(), column: p.column(), source: Source::Literal });
-            ConfigError::at(path, "", &origin, "invalid YAML; expected one well-formed document with unique mapping keys")
+            let origin = e.location().map_or_else(Origin::default, |p| Origin {
+                line: p.line(),
+                column: p.column(),
+                source: Source::Literal,
+            });
+            ConfigError::at(
+                path,
+                "",
+                &origin,
+                "invalid YAML; expected one well-formed document with unique mapping keys",
+            )
         })?;
         let mut locations = Locations::default();
-        Parser::new_from_str(&text).load(&mut locations, true).map_err(|e| {
-            let mark = e.marker();
-            ConfigError::at(path, "", &Origin { line: mark.line(), column: mark.col() + 1, source: Source::Literal }, "invalid YAML source position structure")
-        })?;
+        Parser::new_from_str(&text)
+            .load(&mut locations, true)
+            .map_err(|e| {
+                let mark = e.marker();
+                ConfigError::at(
+                    path,
+                    "",
+                    &Origin {
+                        line: mark.line(),
+                        column: mark.col() + 1,
+                        source: Source::Literal,
+                    },
+                    "invalid YAML source position structure",
+                )
+            })?;
         #[cfg(unix)]
-        let readable_by_others = { use std::os::unix::fs::MetadataExt; metadata.mode() & 0o044 != 0 };
+        let readable_by_others = {
+            use std::os::unix::fs::MetadataExt;
+            metadata.mode() & 0o044 != 0
+        };
         #[cfg(not(unix))]
-        let readable_by_others = { let _ = metadata; false };
-        let mut doc = Self { path: path.to_path_buf(), origins: locations.positions, value: Value::Null, readable_by_others, root: root.to_owned() };
+        let readable_by_others = {
+            let _ = metadata;
+            false
+        };
+        let mut doc = Self {
+            path: path.to_path_buf(),
+            origins: locations.positions,
+            value: Value::Null,
+            readable_by_others,
+            root: root.to_owned(),
+        };
         let mut value = value;
         doc.resolve(&mut value, "", env)?;
         doc.value = value;
@@ -125,8 +219,14 @@ impl Document {
     pub fn origin(&self, path: &str) -> Origin {
         let mut key = path.to_owned();
         loop {
-            if let Some(origin) = self.origins.get(&key) { return origin.clone(); }
-            if let Some(end) = key.rfind(['.', '[']) { key.truncate(end); } else { return Origin::default(); }
+            if let Some(origin) = self.origins.get(&key) {
+                return origin.clone();
+            }
+            if let Some(end) = key.rfind(['.', '[']) {
+                key.truncate(end);
+            } else {
+                return Origin::default();
+            }
         }
     }
 
@@ -135,18 +235,35 @@ impl Document {
     }
 
     pub fn item(&self, index: usize) -> String {
-        let prefix = if self.value.is_sequence() { "" } else { &self.root };
+        let prefix = if self.value.is_sequence() {
+            ""
+        } else {
+            &self.root
+        };
         format!("{prefix}[{index}]")
     }
 
     pub fn sequence(&self) -> Result<&Vec<Value>, ConfigError> {
-        if let Some(seq) = self.value.as_sequence() { return Ok(seq); }
+        if let Some(seq) = self.value.as_sequence() {
+            return Ok(seq);
+        }
         if let Some(map) = self.value.as_mapping() {
             if map.len() == 1 {
-                if let Some(seq) = map.get(Value::String(self.root.clone())).and_then(Value::as_sequence) { return Ok(seq); }
+                if let Some(seq) = map
+                    .get(Value::String(self.root.clone()))
+                    .and_then(Value::as_sequence)
+                {
+                    return Ok(seq);
+                }
             }
         }
-        Err(self.error("", format!("expected a bare sequence or a mapping with only {}: containing a sequence", self.root)))
+        Err(self.error(
+            "",
+            format!(
+                "expected a bare sequence or a mapping with only {}: containing a sequence",
+                self.root
+            ),
+        ))
     }
 
     pub fn decode<T: DeserializeOwned>(&mut self) -> Result<Vec<T>, ConfigError> {
@@ -159,75 +276,163 @@ impl Document {
             },
             _ => return Err(self.error("", "expected a sequence")),
         };
-        values.into_iter().enumerate().map(|(i, value)| {
-            yaml_serde::from_value(value).map_err(|_| self.error(&format!("{}[{i}]", self.root), "field does not satisfy the declared schema"))
-        }).collect()
+        values
+            .into_iter()
+            .enumerate()
+            .map(|(i, value)| {
+                yaml_serde::from_value(value).map_err(|_| {
+                    self.error(
+                        &format!("{}[{i}]", self.root),
+                        "field does not satisfy the declared schema",
+                    )
+                })
+            })
+            .collect()
     }
 
-    fn resolve(&mut self, value: &mut Value, path: &str, env: &impl Fn(&str) -> Option<String>) -> Result<(), ConfigError> {
+    fn resolve(
+        &mut self,
+        value: &mut Value,
+        path: &str,
+        env: &impl Fn(&str) -> Option<String>,
+    ) -> Result<(), ConfigError> {
         match value {
-            Value::Sequence(values) => for (i, value) in values.iter_mut().enumerate() { self.resolve(value, &format!("{path}[{i}]"), env)?; },
-            Value::Mapping(map) => for (key, value) in map {
-                let key = key.as_str().ok_or_else(|| self.error(path, "expected string field names"))?;
-                let child = if path.is_empty() { key.to_owned() } else { format!("{path}.{key}") };
-                self.resolve(value, &child, env)?;
-            },
+            Value::Sequence(values) => {
+                for (i, value) in values.iter_mut().enumerate() {
+                    self.resolve(value, &format!("{path}[{i}]"), env)?;
+                }
+            }
+            Value::Mapping(map) => {
+                for (key, value) in map {
+                    let key = key
+                        .as_str()
+                        .ok_or_else(|| self.error(path, "expected string field names"))?;
+                    let child = if path.is_empty() {
+                        key.to_owned()
+                    } else {
+                        format!("{path}.{key}")
+                    };
+                    self.resolve(value, &child, env)?;
+                }
+            }
             Value::String(text) => {
                 let field = path.rsplit('.').next().unwrap_or(path);
                 let source;
                 let resolved;
                 if text.contains("${") {
-                    let Some(name) = text.strip_prefix("${").and_then(|s| s.strip_suffix('}')) else {
-                        return Err(self.error(path, "partial interpolation is not supported; use a whole ${VARIABLE} value"));
+                    let Some(name) = text.strip_prefix("${").and_then(|s| s.strip_suffix('}'))
+                    else {
+                        return Err(self.error(
+                            path,
+                            "partial interpolation is not supported; use a whole ${VARIABLE} value",
+                        ));
                     };
-                    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-                        return Err(self.error(path, "partial interpolation is not supported; expected one ${VARIABLE}"));
+                    if name.is_empty()
+                        || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    {
+                        return Err(self.error(
+                            path,
+                            "partial interpolation is not supported; expected one ${VARIABLE}",
+                        ));
                     }
                     source = Source::Env(name.to_owned());
                     let mut origin = self.origin(path);
                     origin.source = source.clone();
                     self.origins.insert(path.to_owned(), origin);
-                    resolved = env(name).ok_or_else(|| self.error(path, format!("environment variable {name} is unset; set it before starting")))?;
+                    resolved = env(name).ok_or_else(|| {
+                        self.error(
+                            path,
+                            format!("environment variable {name} is unset; set it before starting"),
+                        )
+                    })?;
                 } else if let Some(file) = text.strip_prefix("file:") {
                     source = Source::File(PathBuf::from(file));
                     let mut origin = self.origin(path);
                     origin.source = source.clone();
                     self.origins.insert(path.to_owned(), origin);
-                    resolved = self.read_indirect(path, Path::new(file), matches!(field, "username" | "password"))?;
-                } else { return Ok(()); }
+                    resolved = self.read_indirect(
+                        path,
+                        Path::new(file),
+                        matches!(field, "username" | "password"),
+                    )?;
+                } else {
+                    return Ok(());
+                }
                 let mut origin = self.origin(path);
                 origin.source = source;
                 self.origins.insert(path.to_owned(), origin);
                 // Indirection cannot inject YAML objects or resolve a second indirection.
-                *value = if matches!(field, "port" | "queue" | "unique" | "insecure_skip_verify" | "tls") {
-                    let parsed = yaml_serde::from_str::<Value>(&resolved).unwrap_or_else(|_| Value::String(resolved.clone()));
-                    if matches!(parsed, Value::Bool(_) | Value::Number(_)) { parsed } else { Value::String(resolved) }
-                } else { Value::String(resolved) };
+                *value = if matches!(
+                    field,
+                    "port" | "queue" | "unique" | "insecure_skip_verify" | "tls"
+                ) {
+                    let parsed = yaml_serde::from_str::<Value>(&resolved)
+                        .unwrap_or_else(|_| Value::String(resolved.clone()));
+                    if matches!(parsed, Value::Bool(_) | Value::Number(_)) {
+                        parsed
+                    } else {
+                        Value::String(resolved)
+                    }
+                } else {
+                    Value::String(resolved)
+                };
             }
-            Value::Tagged(_) => return Err(self.error(path, "YAML tags are not configuration values")),
+            Value::Tagged(_) => {
+                return Err(self.error(path, "YAML tags are not configuration values"));
+            }
             _ => {}
         }
         Ok(())
     }
 
-    fn read_indirect(&self, field: &str, target: &Path, credential: bool) -> Result<String, ConfigError> {
-        let mut file = File::open(target).map_err(|_| self.error(field, "cannot read file: target"))?;
-        let metadata = file.metadata().map_err(|_| self.error(field, "cannot inspect file: target"))?;
-        if !metadata.is_file() { return Err(self.error(field, "file: target must be a regular file")); }
+    fn read_indirect(
+        &self,
+        field: &str,
+        target: &Path,
+        credential: bool,
+    ) -> Result<String, ConfigError> {
+        let mut file =
+            File::open(target).map_err(|_| self.error(field, "cannot read file: target"))?;
+        let metadata = file
+            .metadata()
+            .map_err(|_| self.error(field, "cannot inspect file: target"))?;
+        if !metadata.is_file() {
+            return Err(self.error(field, "file: target must be a regular file"));
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
             let mode = metadata.mode() & 0o7777;
-            if mode & 0o002 != 0 { return Err(self.error(field, "file: target must not be world-writable")); }
-            if credential && (!matches!(mode, 0o600 | 0o400) || metadata.uid() != rustix::process::geteuid().as_raw()) {
-                return Err(self.error(field, "credential file: requires mode 0600 or 0400 and ownership by the running user"));
+            if mode & 0o002 != 0 {
+                return Err(self.error(field, "file: target must not be world-writable"));
+            }
+            if credential
+                && (!matches!(mode, 0o600 | 0o400)
+                    || metadata.uid() != rustix::process::geteuid().as_raw())
+            {
+                return Err(self.error(
+                    field,
+                    "credential file: requires mode 0600 or 0400 and ownership by the running user",
+                ));
             }
         }
         #[cfg(not(unix))]
-        { let _ = credential; return Err(self.error(field, "file: permissions cannot be verified on this platform")); }
+        {
+            let _ = credential;
+            return Err(self.error(
+                field,
+                "file: permissions cannot be verified on this platform",
+            ));
+        }
         let mut value = String::new();
-        file.read_to_string(&mut value).map_err(|_| self.error(field, "file: target must contain readable UTF-8"))?;
-        if value.ends_with('\n') { value.pop(); if value.ends_with('\r') { value.pop(); } }
+        file.read_to_string(&mut value)
+            .map_err(|_| self.error(field, "file: target must contain readable UTF-8"))?;
+        if value.ends_with('\n') {
+            value.pop();
+            if value.ends_with('\r') {
+                value.pop();
+            }
+        }
         Ok(value)
     }
 }

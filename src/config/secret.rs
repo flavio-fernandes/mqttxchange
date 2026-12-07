@@ -41,6 +41,8 @@ impl<'de> Deserialize<'de> for Secret<String> {
 
 impl<T: zeroize::Zeroize> Serialize for Secret<T> {
     fn serialize<S: Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
-        Err(serde::ser::Error::custom("secret serialization is forbidden"))
+        Err(serde::ser::Error::custom(
+            "secret serialization is forbidden",
+        ))
     }
 }
