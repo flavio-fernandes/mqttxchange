@@ -7,16 +7,16 @@ use std::{io::IsTerminal, path::PathBuf};
 #[derive(Debug, Parser)]
 #[command(version, about)]
 pub struct Cli {
-    /// Broker YAML path (overrides MQTTXCHANGE_BROKERS and search paths).
+    /// Broker YAML path (overrides `MQTTXCHANGE_BROKERS` and search paths).
     #[arg(long)]
     pub brokers: Option<PathBuf>,
-    /// Rules YAML path (overrides MQTTXCHANGE_RULES and search paths).
+    /// Rules YAML path (overrides `MQTTXCHANGE_RULES` and search paths).
     #[arg(long)]
     pub rules: Option<PathBuf>,
     /// Validate both files, print provenance and exit without networking.
     #[arg(long)]
     pub check: bool,
-    /// Logging threshold; RUST_LOG applies when this is omitted.
+    /// Logging threshold; `RUST_LOG` applies when this is omitted.
     #[arg(long, value_parser = ["error", "warn", "info", "debug", "trace", "off"])]
     pub log_level: Option<String>,
 }

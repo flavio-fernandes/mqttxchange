@@ -38,6 +38,7 @@ impl Fixture {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // One table tracks every hard-error category.
 fn all_hard_error_categories() {
     let broker_cases = [
         ("    typo: true\n", "unknown field"),

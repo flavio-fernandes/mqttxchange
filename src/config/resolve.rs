@@ -86,13 +86,14 @@ impl MarkedEventReceiver for Locations {
         ) {
             return;
         }
-        if let Some(frame) = self.frames.last_mut() {
-            if !frame.sequence && frame.key.is_none() {
-                if let Event::Scalar(key, ..) = event {
-                    frame.key = Some(key);
-                }
-                return;
+        if let Some(frame) = self.frames.last_mut()
+            && !frame.sequence
+            && frame.key.is_none()
+        {
+            if let Event::Scalar(key, ..) = event {
+                frame.key = Some(key);
             }
+            return;
         }
         let path = if let Some(frame) = self.frames.last_mut() {
             if frame.sequence {
@@ -247,15 +248,13 @@ impl Document {
         if let Some(seq) = self.value.as_sequence() {
             return Ok(seq);
         }
-        if let Some(map) = self.value.as_mapping() {
-            if map.len() == 1 {
-                if let Some(seq) = map
-                    .get(Value::String(self.root.clone()))
-                    .and_then(Value::as_sequence)
-                {
-                    return Ok(seq);
-                }
-            }
+        if let Some(map) = self.value.as_mapping()
+            && map.len() == 1
+            && let Some(seq) = map
+                .get(Value::String(self.root.clone()))
+                .and_then(Value::as_sequence)
+        {
+            return Ok(seq);
         }
         Err(self.error(
             "",

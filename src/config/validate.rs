@@ -148,6 +148,8 @@ fn distance(a: &str, b: &str) -> usize {
     row.last().copied().unwrap_or(0)
 }
 
+// Keep the spec's ordered hard-error/warning checklist together.
+#[allow(clippy::too_many_lines)]
 pub(crate) fn semantics(
     brokers: &[Broker],
     rules: &[Rule],
@@ -255,16 +257,15 @@ pub(crate) fn semantics(
                 ("client_cert", &tls.client_cert),
                 ("client_key", &tls.client_key),
             ] {
-                if let Some(file) = file {
-                    if !File::open(file)
+                if let Some(file) = file
+                    && !File::open(file)
                         .and_then(|f| f.metadata())
                         .is_ok_and(|m| m.is_file())
-                    {
-                        return Err(error(
-                            &format!("tls.{field}"),
-                            "TLS file is missing, unreadable, or not a regular file",
-                        ));
-                    }
+                {
+                    return Err(error(
+                        &format!("tls.{field}"),
+                        "TLS file is missing, unreadable, or not a regular file",
+                    ));
                 }
             }
             if tls.insecure_skip_verify {
