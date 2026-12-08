@@ -218,3 +218,5 @@ pins dependencies and the minimum supported Rust version is 1.88.
 
 `scripts/check-examples.sh` demonstrates the same CLI with the committed examples
 and a generated invalid port, asserting exit codes 0 and 1 respectively.
+`bash scripts/check-plan.sh` prints the example plan with a fixed instance and
+asserts immediate/growing loop rejection and the loud `--allow-loops` bypass.
