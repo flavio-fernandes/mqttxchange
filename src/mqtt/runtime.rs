@@ -184,7 +184,11 @@ impl Runtime {
             .collect();
         Ok(self.router.drive(&mut transports, cx)?.next_poll)
     }
-    fn network(&mut self, cx: &mut Context<'_>, draining: Option<&[usize]>) -> Result<(), RouterError> {
+    fn network(
+        &mut self,
+        cx: &mut Context<'_>,
+        draining: Option<&[usize]>,
+    ) -> Result<(), RouterError> {
         for (index, session) in self.sessions.iter_mut().enumerate() {
             // A removal drain must not consume (and discard) traffic belonging
             // to surviving sessions. Their pending network futures stay owned.
