@@ -71,14 +71,28 @@ async fn until(session: &mut MqttSession, condition: impl Fn(&MqttSession) -> bo
     .unwrap();
 }
 
+fn assert_subscription_union(subscribe: &[u8]) {
+    assert_eq!(subscribe[2], 0, "no subscription properties");
+    let mut rest = &subscribe[3..];
+    let mut paths = Vec::new();
+    while !rest.is_empty() {
+        let length = usize::from(u16::from_be_bytes([rest[0], rest[1]]));
+        paths.push(std::str::from_utf8(&rest[2..2 + length]).unwrap());
+        assert_eq!(rest[2 + length], 0x0a, "QoS2 plus retain-as-published");
+        rest = &rest[3 + length..];
+    }
+    assert_eq!(paths, ["other/+", "test/#"]);
+}
+
 #[tokio::test]
 #[allow(clippy::too_many_lines)] // One end-to-end assertion sequence across 50 generations.
 async fn fifty_reconnects_clear_populated_real_client_and_subscribe_before_drain() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let config = snapshot(port, port.wrapping_add(1));
-    let plan = Plan::build(&config, "reconnect").unwrap();
-    let source = plan.sessions.iter().find(|s| s.broker == "source").unwrap();
+    let mut plan = Plan::build(&config, "reconnect").unwrap();
+    let source = plan.sessions.iter_mut().find(|s| s.broker == "source").unwrap();
+    source.filters.insert("other/+".parse().unwrap());
     let mut session = MqttSession::new(&config.brokers[source.broker_index], source).unwrap();
     let (release_tx, mut release_rx) = tokio::sync::mpsc::channel::<()>(1);
     let server = tokio::spawn(async move {
@@ -91,18 +105,14 @@ async fn fifty_reconnects_clear_populated_real_client_and_subscribe_before_drain
                 header, 0x82,
                 "first request must be SUBSCRIBE on cycle {cycle}"
             );
-            assert_eq!(
-                *subscribe.last().unwrap(),
-                0x0a,
-                "QoS2 plus retain-as-published"
-            );
+            assert_subscription_union(&subscribe);
             // Hold SUBACK. Caller attempts admission in this phase; any publish
             // appearing here is an ordering regression, not merely a log order.
             release_rx.recv().await.unwrap();
             let mut byte = [0];
             assert!(socket.try_read(&mut byte).is_err(), "publish before SUBACK");
             socket
-                .write_all(&[0x90, 4, subscribe[0], subscribe[1], 0, 2])
+                .write_all(&[0x90, 5, subscribe[0], subscribe[1], 0, 2, 2])
                 .await
                 .unwrap();
             if cycle < 50 {
