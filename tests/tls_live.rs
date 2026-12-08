@@ -289,13 +289,19 @@ async fn mutual_tls_accepts_the_configured_identity() {
     let reports = probe(&config, Duration::from_secs(10)).await.unwrap();
     print!("{}", render(&reports));
     assert_eq!(reports[0].outcome, Ok(()));
-    // Proof the listener really requires the certificate: the same CA without it fails as TLS.
+    // Proof the listener really requires the certificate: the same CA without it is
+    // rejected at once. The server's alert is often lost to the reset that follows
+    // it, so the client may only see the connection drop (see ARCHITECTURE.md).
     assert!(
-        matches!(reports[1].outcome, Err(Failure::Tls(_))),
+        matches!(
+            reports[1].outcome,
+            Err(Failure::Tls(_) | Failure::Network)
+        ),
         "{:?}",
         reports[1].outcome
     );
-    println!("tls mutual: PASS identity accepted; no-certificate client rejected as tls-failure");
+    assert!(reports[1].latency < Duration::from_secs(5));
+    println!("tls mutual: PASS identity accepted; no-certificate client rejected without a timeout");
 }
 
 #[tokio::test]

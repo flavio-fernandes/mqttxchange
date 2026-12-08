@@ -220,4 +220,8 @@ side of the handshake is done, so that alert arrives on the CONNACK read.
 Because that alert is often lost to the TCP reset that follows it, a TLS
 connection that is established and then dropped before CONNACK is reported as
 `tls-failure reason=closed-after-handshake`; a refused TCP connect stays
-`unreachable`. Raw library errors are still never formatted.
+`unreachable`. Known limit: in the live test against Mosquitto the drop arrives
+as an error that rumqttc does not distinguish from a TCP failure, so a missing
+client certificate can still be reported as `unreachable` (fast, never as a
+timeout); the client never received the alert that would prove it was TLS.
+Raw library errors are still never formatted.
