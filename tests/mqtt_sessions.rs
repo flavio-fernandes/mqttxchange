@@ -144,6 +144,8 @@ async fn fifty_reconnects_clear_populated_real_client_and_subscribe_before_drain
         }
         release_tx.send(()).await.unwrap();
         until(&mut session, MqttSession::ready).await;
+        let fresh = session.bookkeeping();
+        assert_eq!((fresh.in_flight, fresh.pending, fresh.admitted), (0, 0, 0), "fresh rumqttc state after SUBACK, cycle {cycle}");
         let count = if cycle < 50 { 16 } else { 1 };
         for index in 0..count {
             let qos = if index % 2 == 0 {
@@ -199,11 +201,25 @@ mod log_capture;
 async fn all_brokers_down_is_not_a_startup_failure() {
     let first = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let second = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let config = snapshot(first.local_addr().unwrap().port(), second.local_addr().unwrap().port());
+    let config = snapshot(
+        first.local_addr().unwrap().port(),
+        second.local_addr().unwrap().port(),
+    );
     drop((first, second));
     let mut runtime = Runtime::new(&config, "down").unwrap();
-    assert!(tokio::time::timeout(Duration::from_millis(150), runtime.run()).await.is_err());
-    assert!(runtime.router().stats().sessions.iter().all(|s| s.connects == 0));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(150), runtime.run())
+            .await
+            .is_err()
+    );
+    assert!(
+        runtime
+            .router()
+            .stats()
+            .sessions
+            .iter()
+            .all(|s| s.connects == 0)
+    );
 }
 
 #[tokio::test]
