@@ -104,9 +104,15 @@ pub enum CliError {
     /// A located configuration did not validate.
     #[error(transparent)]
     Config(#[from] crate::config::ConfigError),
-    /// This phase intentionally does not contain a network runtime.
-    #[error("runtime is not implemented yet; use --check for offline validation")]
-    RuntimeUnavailable,
+    /// Local session setup failure (not broker availability).
+    #[error(transparent)]
+    Runtime(#[from] crate::mqtt::runtime::RuntimeError),
+    /// Internal router contract failure.
+    #[error(transparent)]
+    Router(#[from] crate::route::router::RouterError),
+    /// Local Tokio runtime setup failure.
+    #[error("cannot initialize network runtime")]
+    Executor,
     /// Invalid filter or already initialized logging.
     #[error("cannot initialize logging; expected a valid RUST_LOG filter")]
     Logging,
@@ -177,9 +183,6 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
         .without_time()
         .try_init()
         .map_err(|_| CliError::Logging)?;
-    if cli.command.is_none() && !cli.check && !cli.print_plan {
-        return Err(CliError::RuntimeUnavailable);
-    }
     let env = |name: &str| std::env::var(name).ok();
     let brokers = discover(cli.brokers, "brokers", &env, &|p| p.is_file())?;
     let rules = discover(cli.rules, "rules", &env, &|p| p.is_file())?;
@@ -217,6 +220,17 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
     }
     if cli.print_plan {
         print!("{}", plan.render());
+    }
+    if !cli.check && !cli.print_plan {
+        let executor = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| CliError::Executor)?;
+        executor.block_on(async {
+            let mut runtime = crate::mqtt::runtime::Runtime::new(&snapshot, &instance)?;
+            runtime.run().await?;
+            Ok::<(), CliError>(())
+        })?;
     }
     Ok(())
 }

@@ -8,7 +8,7 @@ lint() {
 }
 test_suite() { cargo test --locked --all-features; }
 secrets() { cargo build --locked; scripts/check-secrets.sh; }
-e2e() { printf 'e2e: no tests yet\n'; }
+e2e() { cargo test --locked --all-features --test mqtt_sessions -- --nocapture; }
 case "$mode" in
     lint) lint ;;
     test) test_suite ;;
