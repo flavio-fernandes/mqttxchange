@@ -346,7 +346,7 @@ async fn shutdown_honours_throttle_counts_remainder_and_clean_disconnect() {
     assert_eq!(b.disconnects(), 1);
     assert_eq!(runtime.router().stats().rules[0].forwarded, 1);
     assert_eq!(runtime.router().stats().rules[0].dropped_drain_timeout, 4);
-    assert!(runtime.router().queued().is_empty());
+    assert_eq!(runtime.router().queued(), vec![]);
     assert_eq!(capture.lines("remaining queued messages dropped").len(), 1);
 }
 
