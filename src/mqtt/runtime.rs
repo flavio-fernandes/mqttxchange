@@ -176,7 +176,7 @@ impl Runtime {
     /// # Errors
     /// Internal plan/transport mismatch.
     pub fn poll(&mut self, cx: &mut Context<'_>) -> Result<Option<Duration>, RouterError> {
-        self.network(cx, true)?;
+        self.network(cx, None)?;
         let mut transports: Vec<&mut dyn Egress> = self
             .sessions
             .iter_mut()
@@ -184,8 +184,13 @@ impl Runtime {
             .collect();
         Ok(self.router.drive(&mut transports, cx)?.next_poll)
     }
-    fn network(&mut self, cx: &mut Context<'_>, accepting: bool) -> Result<(), RouterError> {
+    fn network(&mut self, cx: &mut Context<'_>, draining: Option<&[usize]>) -> Result<(), RouterError> {
         for (index, session) in self.sessions.iter_mut().enumerate() {
+            // A removal drain must not consume (and discard) traffic belonging
+            // to surviving sessions. Their pending network futures stay owned.
+            if draining.is_some_and(|selected| !selected.contains(&index)) {
+                continue;
+            }
             for _ in 0..64 {
                 let result = session.poll_receive(cx);
                 if session.ready() {
@@ -193,7 +198,7 @@ impl Runtime {
                 }
                 match result {
                     Poll::Ready(Ok(Some(message))) => {
-                        if accepting {
+                        if draining.is_none() {
                             self.router.receive(index, self.next_id, message)?;
                             self.next_id = self.next_id.wrapping_add(1);
                         }
@@ -223,7 +228,7 @@ impl Runtime {
             if deadline.as_mut().poll(cx).is_ready() {
                 return Poll::Ready(Ok::<(), RouterError>(()));
             }
-            self.network(cx, false)?;
+            self.network(cx, Some(selected))?;
             let mut transports: Vec<&mut dyn Egress> = self
                 .sessions
                 .iter_mut()

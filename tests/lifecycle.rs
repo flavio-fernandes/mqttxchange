@@ -405,7 +405,8 @@ async fn process_notifies_ready_with_down_brokers_watchdog_and_sigint_exit_zero(
     use std::process::{Command, Stdio};
     let unavailable = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = unavailable.local_addr().unwrap().port();
-    let files = Files::new(port, port);
+    let other = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let files = Files::new(port, other.local_addr().unwrap().port());
     let path = files.temp.path().join("notify.sock");
     let receiver = tokio::net::UnixDatagram::bind(&path).unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_mqttxchange"))
