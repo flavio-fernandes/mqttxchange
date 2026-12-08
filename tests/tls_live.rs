@@ -67,7 +67,9 @@ fn broker(test: &str) -> Option<Broker> {
             std::env::var_os("MQTTX_REQUIRE_LIVE").is_none(),
             "live TLS test required but no container engine"
         );
-        println!("SKIP {test}: no usable podman/docker engine; run scripts/live-smoke.sh on a container host");
+        println!(
+            "SKIP {test}: no usable podman/docker engine; run scripts/live-smoke.sh on a container host"
+        );
         return None;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -85,7 +87,9 @@ fn broker(test: &str) -> Option<Broker> {
     pki::write(path, "server-key.pem", &server_key, 0o644);
     let (tls_port, mtls_port) = (free_port(), free_port());
     let tls = |port: u16, extra: &str| {
-        format!("listener {port} 127.0.0.1\ncafile /certs/ca.pem\ncertfile /certs/server.pem\nkeyfile /certs/server-key.pem\n{extra}")
+        format!(
+            "listener {port} 127.0.0.1\ncafile /certs/ca.pem\ncertfile /certs/server.pem\nkeyfile /certs/server-key.pem\n{extra}"
+        )
     };
     pki::write(
         path,
@@ -93,7 +97,10 @@ fn broker(test: &str) -> Option<Broker> {
         &format!(
             "allow_anonymous true\n{}{}",
             tls(tls_port, ""),
-            tls(mtls_port, "require_certificate true\nuse_identity_as_username true\n")
+            tls(
+                mtls_port,
+                "require_certificate true\nuse_identity_as_username true\n"
+            )
         ),
         0o644,
     );
@@ -111,8 +118,23 @@ fn broker(test: &str) -> Option<Broker> {
     };
     let volume = format!("{}:/certs:Z", broker.dir.path().display());
     let status = Command::new(&broker.engine)
-        .args(["run", "--rm", "-d", "--name", &broker.name, "--network", "host", "-v", &volume])
-        .args(["docker.io/library/eclipse-mosquitto:2", "mosquitto", "-c", "/certs/mosquitto.conf"])
+        .args([
+            "run",
+            "--rm",
+            "-d",
+            "--name",
+            &broker.name,
+            "--network",
+            "host",
+            "-v",
+            &volume,
+        ])
+        .args([
+            "docker.io/library/eclipse-mosquitto:2",
+            "mosquitto",
+            "-c",
+            "/certs/mosquitto.conf",
+        ])
         .stdout(Stdio::null())
         .status()
         .unwrap();
@@ -120,7 +142,10 @@ fn broker(test: &str) -> Option<Broker> {
     for port in [tls_port, mtls_port] {
         let started = std::time::Instant::now();
         while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
-            assert!(started.elapsed() < Duration::from_secs(20), "mosquitto TLS listener {port} never opened");
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "mosquitto TLS listener {port} never opened"
+            );
             std::thread::sleep(Duration::from_millis(100));
         }
     }
@@ -170,8 +195,16 @@ async fn until(session: &mut MqttSession, condition: impl Fn(&MqttSession) -> bo
 
 fn session(config: &Snapshot, instance: &str, broker: &str, extra: Option<&str>) -> MqttSession {
     let mut plan = Plan::build(config, instance).unwrap();
-    let index = config.brokers.iter().position(|b| b.name == broker).unwrap();
-    let planned = plan.sessions.iter_mut().find(|s| s.broker == broker).unwrap();
+    let index = config
+        .brokers
+        .iter()
+        .position(|b| b.name == broker)
+        .unwrap();
+    let planned = plan
+        .sessions
+        .iter_mut()
+        .find(|s| s.broker == broker)
+        .unwrap();
     if let Some(filter) = extra {
         planned.filters.insert(filter.parse().unwrap());
     }
@@ -200,7 +233,10 @@ async fn server_tls_message_survives_the_hop() {
             retain,
         };
         let mut cx = Context::from_waker(Waker::noop());
-        assert_eq!(publisher.poll_publish(&mut cx, &outgoing), Poll::Ready(Ok(())));
+        assert_eq!(
+            publisher.poll_publish(&mut cx, &outgoing),
+            Poll::Ready(Ok(()))
+        );
         let incoming = tokio::time::timeout(
             Duration::from_secs(20),
             poll_fn(|cx| {
@@ -215,7 +251,10 @@ async fn server_tls_message_survives_the_hop() {
         .unwrap();
         assert_eq!(incoming.topic, "hop/in/value");
         assert_eq!(incoming.payload, payload.as_bytes());
-        println!("tls server: arrived over TLS topic={} payload={payload} retain={retain}", incoming.topic);
+        println!(
+            "tls server: arrived over TLS topic={} payload={payload} retain={retain}",
+            incoming.topic
+        );
     }
     bridge_task.abort();
     let reports = probe(&config, Duration::from_secs(10)).await.unwrap();
@@ -236,10 +275,17 @@ async fn mutual_tls_accepts_the_configured_identity() {
         broker.client_key.display()
     );
     let without = options(&broker.ca);
-    let config = snapshot(broker.dir.path(), &with_identity, &without, broker.mtls_port);
+    let config = snapshot(
+        broker.dir.path(),
+        &with_identity,
+        &without,
+        broker.mtls_port,
+    );
     let mut source = session(&config, "mtls", "source", None);
     until(&mut source, MqttSession::ready).await;
-    println!("tls mutual: session with client certificate connected and subscriptions acknowledged");
+    println!(
+        "tls mutual: session with client certificate connected and subscriptions acknowledged"
+    );
     let reports = probe(&config, Duration::from_secs(10)).await.unwrap();
     print!("{}", render(&reports));
     assert_eq!(reports[0].outcome, Ok(()));
@@ -265,16 +311,30 @@ async fn wrong_ca_fails_fast_with_a_named_tls_error() {
     until(&mut source, |s| s.bookkeeping().resets >= 1).await;
     let elapsed = started.elapsed();
     assert!(!source.ready());
-    assert!(elapsed < Duration::from_secs(5), "took {elapsed:?}: looks like a timeout");
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "took {elapsed:?}: looks like a timeout"
+    );
     let lines = capture.lines("MQTT unavailable");
     assert_eq!(lines.len(), 1, "{lines:?}");
-    println!("tls wrong-ca: {} (after {} ms)", lines[0], elapsed.as_millis());
+    println!(
+        "tls wrong-ca: {} (after {} ms)",
+        lines[0],
+        elapsed.as_millis()
+    );
     assert!(lines[0].contains("state=\"tls-failure\""), "{}", lines[0]);
-    assert!(lines[0].contains("reason=\"certificate-unknown-issuer\""), "{}", lines[0]);
+    assert!(
+        lines[0].contains("reason=\"certificate-unknown-issuer\""),
+        "{}",
+        lines[0]
+    );
     assert!(!lines[0].contains("timeout"));
     let reports = probe(&config, Duration::from_secs(10)).await.unwrap();
     print!("{}", render(&reports));
-    assert_eq!(reports[0].outcome, Err(Failure::Tls("certificate-unknown-issuer")));
+    assert_eq!(
+        reports[0].outcome,
+        Err(Failure::Tls("certificate-unknown-issuer"))
+    );
     println!("tls wrong-ca: PASS rejected as TLS (unknown issuer), not a timeout");
 }
 

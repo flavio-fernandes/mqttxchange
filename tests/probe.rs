@@ -80,7 +80,10 @@ async fn probe_distinguishes_success_auth_tls_timeout_and_unreachable() {
         ]
     );
     assert!(reports[3].latency >= Duration::from_millis(1500));
-    assert!(reports[2].latency < Duration::from_millis(1500), "TLS failure must not wait for the timeout");
+    assert!(
+        reports[2].latency < Duration::from_millis(1500),
+        "TLS failure must not wait for the timeout"
+    );
     let text = render(&reports);
     assert!(!text.contains(&password));
     print!("{text}");

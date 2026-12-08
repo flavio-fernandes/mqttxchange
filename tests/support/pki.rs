@@ -24,7 +24,11 @@ impl Ca {
 
     /// Leaf certificate and PKCS#8 key PEMs.
     pub fn leaf(&self, name: &str, server: bool) -> (String, String) {
-        let names = if server { vec![name.to_owned()] } else { Vec::new() };
+        let names = if server {
+            vec![name.to_owned()]
+        } else {
+            Vec::new()
+        };
         let mut params = CertificateParams::new(names).unwrap();
         params.distinguished_name.push(DnType::CommonName, name);
         params.extended_key_usages = vec![if server {

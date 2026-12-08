@@ -341,9 +341,7 @@ pub fn connect_options(
             broker: broker.name.clone(),
             source,
         })?;
-        options.set_transport(Transport::tls_with_config(TlsConfiguration::Rustls(
-            config,
-        )));
+        options.set_transport(Transport::tls_with_config(TlsConfiguration::Rustls(config)));
     }
     Ok(options)
 }
