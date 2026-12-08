@@ -14,7 +14,10 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { nodes: 128, steps: 100_000 }
+        Self {
+            nodes: 128,
+            steps: 100_000,
+        }
     }
 }
 
@@ -33,21 +36,35 @@ pub enum Outcome {
 #[derive(Debug, thiserror::Error)]
 pub enum LoopError {
     /// Same endpoint with no rewriting is always prohibited by configuration policy.
-    #[error("immediate self-loop: same endpoint requires a non-empty topic_prefix; use --allow-loops only deliberately")]
-    Immediate { /// Offending rule index.
-        rule: usize },
+    #[error(
+        "immediate self-loop: same endpoint requires a non-empty topic_prefix; use --allow-loops only deliberately"
+    )]
+    Immediate {
+        /// Offending rule index.
+        rule: usize,
+    },
     /// A repeating cycle including a bare hash filter grows topics indefinitely.
-    #[error("growing # cycle: topic_prefix grows the topic on every circuit and never terminates; remove the cycle or use --allow-loops deliberately")]
-    Growing { /// One rule in the cycle.
-        rule: usize },
+    #[error(
+        "growing # cycle: topic_prefix grows the topic on every circuit and never terminates; remove the cycle or use --allow-loops deliberately"
+    )]
+    Growing {
+        /// One rule in the cycle.
+        rule: usize,
+    },
     /// At least one topic survives arbitrarily many traversals of this cycle.
-    #[error("topic-compatible cycle: filters still match after topic_prefix rewriting; remove the cycle or use --allow-loops deliberately")]
-    Cycle { /// One rule in the cycle.
-        rule: usize },
+    #[error(
+        "topic-compatible cycle: filters still match after topic_prefix rewriting; remove the cycle or use --allow-loops deliberately"
+    )]
+    Cycle {
+        /// One rule in the cycle.
+        rule: usize,
+    },
     /// Public callers must supply validated broker references and filters.
     #[error("expected validated broker references and MQTT filters before loop analysis")]
-    Invalid { /// Offending rule index.
-        rule: usize },
+    Invalid {
+        /// Offending rule index.
+        rule: usize,
+    },
 }
 
 impl LoopError {
@@ -55,7 +72,10 @@ impl LoopError {
     #[must_use]
     pub fn rule(&self) -> usize {
         match *self {
-            Self::Immediate { rule } | Self::Growing { rule } | Self::Cycle { rule } | Self::Invalid { rule } => rule,
+            Self::Immediate { rule }
+            | Self::Growing { rule }
+            | Self::Cycle { rule }
+            | Self::Invalid { rule } => rule,
         }
     }
 }
@@ -85,7 +105,11 @@ impl Budget {
 // stabilized, and only trailing # can accept indefinitely increasing lengths.
 fn repeatable(edges: &[Edge<'_>], path: &[usize], budget: &mut Budget) -> Result<bool, ()> {
     let growing = path.iter().any(|i| !edges[*i].prefix.is_empty());
-    let depth = path.iter().map(|i| edges[*i].pattern.levels.len()).max().unwrap_or(0);
+    let depth = path
+        .iter()
+        .map(|i| edges[*i].pattern.levels.len())
+        .max()
+        .unwrap_or(0);
     if growing && path.iter().any(|i| !edges[*i].pattern.tail) {
         return Ok(false);
     }
@@ -96,8 +120,12 @@ fn repeatable(edges: &[Edge<'_>], path: &[usize], budget: &mut Budget) -> Result
         for index in path {
             let edge = &edges[*index];
             budget.spend(1 + edge.bytes + prefix.len() + allowed.levels.len())?;
-            let Some(preimage) = edge.pattern.preimage(&prefix) else { return Ok(false) };
-            let Some(intersection) = allowed.intersection(&preimage) else { return Ok(false) };
+            let Some(preimage) = edge.pattern.preimage(&prefix) else {
+                return Ok(false);
+            };
+            let Some(intersection) = allowed.intersection(&preimage) else {
+                return Ok(false);
+            };
             allowed = intersection;
             if !edge.prefix.is_empty() {
                 let mut next = edge.prefix.clone();
@@ -152,7 +180,12 @@ fn search(edges: &[Edge<'_>], nodes: usize, budget: &mut Budget) -> Result<Optio
 /// # Errors
 /// Returns a proven loop with its own typed diagnostic and a source rule index.
 /// Resource limits return `Incomplete`, not a rejection. `allow` bypasses everything.
-pub fn check(brokers: &[Broker], rules: &[Rule], allow: bool, limits: Limits) -> Result<Outcome, LoopError> {
+pub fn check(
+    brokers: &[Broker],
+    rules: &[Rule],
+    allow: bool,
+    limits: Limits,
+) -> Result<Outcome, LoopError> {
     if allow {
         return Ok(Outcome::Bypassed);
     }
@@ -160,7 +193,10 @@ pub fn check(brokers: &[Broker], rules: &[Rule], allow: bool, limits: Limits) ->
     let mut names = BTreeMap::new();
     let mut nodes = BTreeMap::new();
     for broker in brokers {
-        if budget.spend(1 + broker.name.len() + broker.host.len()).is_err() {
+        if budget
+            .spend(1 + broker.name.len() + broker.host.len())
+            .is_err()
+        {
             return Ok(Outcome::Incomplete);
         }
         let next = nodes.len();
@@ -176,14 +212,33 @@ pub fn check(brokers: &[Broker], rules: &[Rule], allow: bool, limits: Limits) ->
         if budget.spend(1 + bytes).is_err() {
             return Ok(Outcome::Incomplete);
         }
-        let input = *names.get(rule.input.as_str()).ok_or(LoopError::Invalid { rule: index })?;
-        let output = *names.get(rule.output.as_str()).ok_or(LoopError::Invalid { rule: index })?;
+        let input = *names
+            .get(rule.input.as_str())
+            .ok_or(LoopError::Invalid { rule: index })?;
+        let output = *names
+            .get(rule.output.as_str())
+            .ok_or(LoopError::Invalid { rule: index })?;
         if input == output && rule.topic_prefix.is_empty() {
             return Err(LoopError::Immediate { rule: index });
         }
-        let filter: TopicFilter = rule.topic.parse().map_err(|_| LoopError::Invalid { rule: index })?;
-        let prefix = rule.topic_prefix.strip_suffix('/').map(|s| s.split('/').collect()).unwrap_or_default();
-        edges.push(Edge { input, output, rule: index, pattern: Pattern::new(&filter), prefix, bytes, hash: rule.topic == "#" });
+        let filter: TopicFilter = rule
+            .topic
+            .parse()
+            .map_err(|_| LoopError::Invalid { rule: index })?;
+        let prefix = rule
+            .topic_prefix
+            .strip_suffix('/')
+            .map(|s| s.split('/').collect())
+            .unwrap_or_default();
+        edges.push(Edge {
+            input,
+            output,
+            rule: index,
+            pattern: Pattern::new(&filter),
+            prefix,
+            bytes,
+            hash: rule.topic == "#",
+        });
     }
     match search(&edges, nodes.len(), &mut budget) {
         Err(()) => Ok(Outcome::Incomplete),

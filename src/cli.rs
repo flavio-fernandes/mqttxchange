@@ -106,8 +106,17 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
     let env = |name: &str| std::env::var(name).ok();
     let brokers = discover(cli.brokers, "brokers", &env, &|p| p.is_file())?;
     let rules = discover(cli.rules, "rules", &env, &|p| p.is_file())?;
-    let snapshot = Snapshot::load_with_options(&brokers, &rules, &env, cli.allow_loops, crate::config::loopcheck::Limits::default())?;
-    let instance = cli.client_id_prefix.or_else(|| env("MQTTXCHANGE_INSTANCE")).map_or_else(hostname, Ok)?;
+    let snapshot = Snapshot::load_with_options(
+        &brokers,
+        &rules,
+        &env,
+        cli.allow_loops,
+        crate::config::loopcheck::Limits::default(),
+    )?;
+    let instance = cli
+        .client_id_prefix
+        .or_else(|| env("MQTTXCHANGE_INSTANCE"))
+        .map_or_else(hostname, Ok)?;
     let plan = crate::config::plan::Plan::build(&snapshot, &instance)?;
     tracing::info!(
         brokers = snapshot.brokers.len(),
@@ -134,7 +143,14 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
 #[allow(clippy::unnecessary_wraps)] // The non-Unix branch can fail.
 fn hostname() -> Result<String, CliError> {
     #[cfg(unix)]
-    { Ok(rustix::system::uname().nodename().to_string_lossy().into_owned()) }
+    {
+        Ok(rustix::system::uname()
+            .nodename()
+            .to_string_lossy()
+            .into_owned())
+    }
     #[cfg(not(unix))]
-    { std::env::var("COMPUTERNAME").map_err(|_| CliError::Hostname) }
+    {
+        std::env::var("COMPUTERNAME").map_err(|_| CliError::Hostname)
+    }
 }

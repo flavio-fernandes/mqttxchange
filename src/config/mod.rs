@@ -110,9 +110,14 @@ impl Snapshot {
         let rule_paths: Vec<_> = (0..r.sequence()?.len()).map(|i| r.item(i)).collect();
         let brokers = b.decode()?;
         let rules = r.decode()?;
-        let mut warnings = validate::semantics(&brokers, &rules, &b, &r, &broker_paths, &rule_paths)?;
-        let outcome = loopcheck::check(&brokers, &rules, allow_loops, limits)
-            .map_err(|error| r.error(&format!("{}.topic", rule_paths[error.rule()]), error.to_string()))?;
+        let mut warnings =
+            validate::semantics(&brokers, &rules, &b, &r, &broker_paths, &rule_paths)?;
+        let outcome = loopcheck::check(&brokers, &rules, allow_loops, limits).map_err(|error| {
+            r.error(
+                &format!("{}.topic", rule_paths[error.rule()]),
+                error.to_string(),
+            )
+        })?;
         match outcome {
             loopcheck::Outcome::Incomplete => warnings.push("loop check incomplete: node or step budget exhausted; startup permitted, review graph manually".to_owned()),
             loopcheck::Outcome::Bypassed => warnings.push("LOOP PROTECTION DISABLED by --allow-loops; retained storms and unbounded topic growth are possible".to_owned()),

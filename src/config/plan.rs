@@ -1,7 +1,14 @@
 //! Deterministic, credential-free session planning; no hostname or other I/O here.
-use super::{Snapshot, rules::Rule, throttle::{Queue, Throttle}};
+use super::{
+    Snapshot,
+    rules::Rule,
+    throttle::{Queue, Throttle},
+};
 use crate::route::filter::{FilterError, TopicFilter};
-use std::{collections::{BTreeMap, BTreeSet}, fmt::Write};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+};
 
 /// A concrete connection and its independent ingress/egress policy.
 #[derive(Debug, PartialEq, Eq)]
@@ -63,9 +70,12 @@ pub enum PlanError {
     Broker(usize),
     /// A manually constructed snapshot has an invalid filter.
     #[error("rule[{rule}]: {source}")]
-    Filter { /// Rule index.
-        rule: usize, /// Invalid filter syntax.
-        source: FilterError },
+    Filter {
+        /// Rule index.
+        rule: usize,
+        /// Invalid filter syntax.
+        source: FilterError,
+    },
     /// Hash collisions must fail closed rather than kick another client offline.
     #[error("client-id collision: choose a different --client-id-prefix")]
     Collision,
@@ -81,7 +91,9 @@ fn stable_hash(text: &str) -> u64 {
 
 fn rule_identity(rule: &Rule) -> String {
     [&rule.input, &rule.output, &rule.topic, &rule.topic_prefix]
-        .iter().map(|s| format!("{}:{s}", s.len())).collect()
+        .iter()
+        .map(|s| format!("{}:{s}", s.len()))
+        .collect()
 }
 
 fn key(broker: &str, unique: bool, rule: &Rule, direction: &str) -> String {
@@ -93,7 +105,11 @@ fn key(broker: &str, unique: bool, rule: &Rule, direction: &str) -> String {
 }
 
 fn client_id(instance: &str, broker: &str, identity: &str, unique: bool) -> String {
-    let number = if unique { format!("{:02}", stable_hash(identity)) } else { "01".to_owned() };
+    let number = if unique {
+        format!("{:02}", stable_hash(identity))
+    } else {
+        "01".to_owned()
+    };
     let full = format!("mqttxchange-{instance}-{broker}-{number}");
     if full.len() <= 23 && full.is_ascii() {
         return full;
@@ -111,31 +127,52 @@ impl Plan {
         if instance.is_empty() || instance.chars().any(char::is_control) {
             return Err(PlanError::Instance);
         }
-        let brokers: BTreeMap<_, _> = snapshot.brokers.iter().enumerate()
-            .map(|(i, b)| (b.name.as_str(), (i, b))).collect();
+        let brokers: BTreeMap<_, _> = snapshot
+            .brokers
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (b.name.as_str(), (i, b)))
+            .collect();
         let mut sessions = BTreeMap::new();
         let make = |index: usize, identity: String| {
             let broker = &snapshot.brokers[index];
             Session {
                 client_id: client_id(instance, &broker.name, &identity, broker.unique),
-                key: identity, broker_index: index, broker: broker.name.clone(),
-                endpoint: broker.endpoint(), unique: broker.unique,
-                filters: BTreeSet::new(), subscribe_rules: Vec::new(), publish_rules: Vec::new(),
-                throttle: broker.throttle, queue: broker.queue,
+                key: identity,
+                broker_index: index,
+                broker: broker.name.clone(),
+                endpoint: broker.endpoint(),
+                unique: broker.unique,
+                filters: BTreeSet::new(),
+                subscribe_rules: Vec::new(),
+                publish_rules: Vec::new(),
+                throttle: broker.throttle,
+                queue: broker.queue,
             }
         };
-        for (index, broker) in snapshot.brokers.iter().enumerate().filter(|(_, b)| !b.unique) {
+        for (index, broker) in snapshot
+            .brokers
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| !b.unique)
+        {
             let identity = format!("{}/shared", broker.name);
             sessions.insert(identity.clone(), make(index, identity));
         }
         let mut bindings = Vec::new();
         for (index, rule) in snapshot.rules.iter().enumerate() {
-            let filter: TopicFilter = rule.topic.parse().map_err(|source| PlanError::Filter { rule: index, source })?;
+            let filter: TopicFilter = rule.topic.parse().map_err(|source| PlanError::Filter {
+                rule: index,
+                source,
+            })?;
             let mut keys = Vec::new();
             for (name, direction) in [(&rule.input, "in"), (&rule.output, "out")] {
-                let (broker_index, broker) = brokers.get(name.as_str()).ok_or(PlanError::Broker(index))?;
+                let (broker_index, broker) =
+                    brokers.get(name.as_str()).ok_or(PlanError::Broker(index))?;
                 let identity = key(name, broker.unique, rule, direction);
-                let session = sessions.entry(identity.clone()).or_insert_with(|| make(*broker_index, identity.clone()));
+                let session = sessions
+                    .entry(identity.clone())
+                    .or_insert_with(|| make(*broker_index, identity.clone()));
                 if direction == "in" {
                     session.filters.insert(filter.clone());
                     session.subscribe_rules.push(index);
@@ -146,10 +183,21 @@ impl Plan {
             }
             bindings.push((keys, filter));
         }
-        let positions: BTreeMap<_, _> = sessions.keys().enumerate().map(|(i, key)| (key.clone(), i)).collect();
-        let rules = bindings.into_iter().enumerate().map(|(rule_index, (keys, filter))| PlannedRule {
-            rule_index, input_session: positions[&keys[0]], output_session: positions[&keys[1]], filter,
-        }).collect();
+        let positions: BTreeMap<_, _> = sessions
+            .keys()
+            .enumerate()
+            .map(|(i, key)| (key.clone(), i))
+            .collect();
+        let rules = bindings
+            .into_iter()
+            .enumerate()
+            .map(|(rule_index, (keys, filter))| PlannedRule {
+                rule_index,
+                input_session: positions[&keys[0]],
+                output_session: positions[&keys[1]],
+                filter,
+            })
+            .collect();
         let sessions: Vec<_> = sessions.into_values().collect();
         let mut ids = BTreeSet::new();
         if sessions.iter().any(|s| !ids.insert(&s.client_id)) {
@@ -161,10 +209,18 @@ impl Plan {
     /// Stable human-readable plan. Credentials, payloads and TLS file paths are absent.
     #[must_use]
     pub fn render(&self) -> String {
-        let mut output = format!("plan: {} sessions, {} rules\n", self.sessions.len(), self.rules.len());
+        let mut output = format!(
+            "plan: {} sessions, {} rules\n",
+            self.sessions.len(),
+            self.rules.len()
+        );
         for (index, session) in self.sessions.iter().enumerate() {
             let (host, port) = &session.endpoint;
-            let host = if host.contains(':') { format!("[{host}]") } else { host.clone() };
+            let host = if host.contains(':') {
+                format!("[{host}]")
+            } else {
+                host.clone()
+            };
             let throttle = match session.throttle {
                 Throttle::Unlimited => "unlimited".to_owned(),
                 Throttle::Limited { count, window } => format!("{count}/{}ns", window.0.as_nanos()),
@@ -174,12 +230,32 @@ impl Plan {
                 Queue::Limited(size) => size.to_string(),
             };
             let filters: Vec<_> = session.filters.iter().map(TopicFilter::as_str).collect();
-            let _ = writeln!(output, "session[{index}] broker={} endpoint={host}:{port} client_id={} mode={}", session.broker, session.client_id, if session.unique { "unique" } else { "shared" });
-            let _ = writeln!(output, "  filters={filters:?} subscribe_rules={:?} publish_rules={:?}", session.subscribe_rules, session.publish_rules);
-            let _ = writeln!(output, "  throttle={throttle} queue={queue} (each direction)");
+            let _ = writeln!(
+                output,
+                "session[{index}] broker={} endpoint={host}:{port} client_id={} mode={}",
+                session.broker,
+                session.client_id,
+                if session.unique { "unique" } else { "shared" }
+            );
+            let _ = writeln!(
+                output,
+                "  filters={filters:?} subscribe_rules={:?} publish_rules={:?}",
+                session.subscribe_rules, session.publish_rules
+            );
+            let _ = writeln!(
+                output,
+                "  throttle={throttle} queue={queue} (each direction)"
+            );
         }
         for rule in &self.rules {
-            let _ = writeln!(output, "rule[{}] session[{}] -> session[{}] filter={:?}", rule.rule_index, rule.input_session, rule.output_session, rule.filter.as_str());
+            let _ = writeln!(
+                output,
+                "rule[{}] session[{}] -> session[{}] filter={:?}",
+                rule.rule_index,
+                rule.input_session,
+                rule.output_session,
+                rule.filter.as_str()
+            );
         }
         output
     }

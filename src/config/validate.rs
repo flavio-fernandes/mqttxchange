@@ -117,7 +117,9 @@ fn valid_name(name: &str) -> bool {
 /// # Errors
 /// Returns a value-free explanation naming the offending level.
 pub fn topic_filter(filter: &str) -> Result<(), crate::route::filter::FilterError> {
-    filter.parse::<crate::route::filter::TopicFilter>().map(|_| ())
+    filter
+        .parse::<crate::route::filter::TopicFilter>()
+        .map(|_| ())
 }
 
 fn distance(a: &str, b: &str) -> usize {
@@ -301,7 +303,6 @@ pub(crate) fn semantics(
                 "duplicate rule would double-publish (in, out, topic, topic_prefix)",
             ));
         }
-
     }
     Ok(warnings)
 }

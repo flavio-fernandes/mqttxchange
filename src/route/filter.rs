@@ -22,7 +22,11 @@ impl TopicFilter {
     /// Reports the offending level for invalid UTF-8 or filter syntax.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, FilterError> {
         let text = std::str::from_utf8(bytes).map_err(|error| FilterError {
-            level: bytes[..error.valid_up_to()].iter().filter(|b| **b == b'/').count() + 1,
+            level: bytes[..error.valid_up_to()]
+                .iter()
+                .filter(|b| **b == b'/')
+                .count()
+                + 1,
             message: "expected valid UTF-8",
         })?;
         text.parse()
@@ -40,7 +44,10 @@ impl FromStr for TopicFilter {
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         if text.is_empty() {
-            return Err(FilterError { level: 1, message: "expected a non-empty topic filter" });
+            return Err(FilterError {
+                level: 1,
+                message: "expected a non-empty topic filter",
+            });
         }
         let count = text.split('/').count();
         for (i, level) in text.split('/').enumerate() {
@@ -54,7 +61,10 @@ impl FromStr for TopicFilter {
                 None
             };
             if let Some(message) = message {
-                return Err(FilterError { level: i + 1, message });
+                return Err(FilterError {
+                    level: i + 1,
+                    message,
+                });
             }
         }
         Ok(Self(text.to_owned()))
@@ -78,7 +88,11 @@ pub(crate) struct Pattern {
 
 impl Pattern {
     pub(crate) fn any() -> Self {
-        Self { levels: Vec::new(), tail: true, no_dollar: false }
+        Self {
+            levels: Vec::new(),
+            tail: true,
+            no_dollar: false,
+        }
     }
 
     pub(crate) fn new(filter: &TopicFilter) -> Self {
@@ -120,10 +134,18 @@ impl Pattern {
     }
 
     fn nonempty(&self) -> bool {
-        if self.no_dollar && self.levels.first().and_then(Option::as_ref).is_some_and(|s| s.starts_with('$')) {
+        if self.no_dollar
+            && self
+                .levels
+                .first()
+                .and_then(Option::as_ref)
+                .is_some_and(|s| s.starts_with('$'))
+        {
             return false;
         }
-        self.tail || !(self.levels.is_empty() || (self.levels.len() == 1 && self.levels[0].as_deref() == Some("")))
+        self.tail
+            || !(self.levels.is_empty()
+                || (self.levels.len() == 1 && self.levels[0].as_deref() == Some("")))
     }
 
     // Topics t for which prefix + t belongs to this language. The prefix is a
