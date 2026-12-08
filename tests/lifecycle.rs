@@ -1,19 +1,41 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #[path = "support/log_capture.rs"]
 mod log_capture;
-use mqttxchange::{config::{Snapshot, throttle::{Queue, Throttle}}, lifecycle, mqtt::runtime::Runtime};
-use std::{sync::{Arc, Mutex}, time::Duration};
-use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::{TcpListener, TcpStream}, sync::mpsc};
+use mqttxchange::{
+    config::{
+        Snapshot,
+        throttle::{Queue, Throttle},
+    },
+    lifecycle,
+    mqtt::runtime::Runtime,
+};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    sync::mpsc,
+};
 
 #[derive(Default, Debug)]
-struct Observed { connects: usize, disconnects: usize, topics: Vec<String> }
+struct Observed {
+    connects: usize,
+    disconnects: usize,
+    topics: Vec<String>,
+}
 struct Peer {
     port: u16,
     observed: Arc<Mutex<Observed>>,
     send: mpsc::UnboundedSender<usize>,
     task: tokio::task::JoinHandle<()>,
 }
-impl Drop for Peer { fn drop(&mut self) { self.task.abort(); } }
+impl Drop for Peer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
 impl Peer {
     async fn new() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -56,11 +78,22 @@ impl Peer {
                 }
             }
         });
-        Self { port, observed, send, task }
+        Self {
+            port,
+            observed,
+            send,
+            task,
+        }
     }
-    fn connections(&self) -> usize { self.observed.lock().unwrap().connects }
-    fn disconnects(&self) -> usize { self.observed.lock().unwrap().disconnects }
-    fn topics(&self) -> Vec<String> { self.observed.lock().unwrap().topics.clone() }
+    fn connections(&self) -> usize {
+        self.observed.lock().unwrap().connects
+    }
+    fn disconnects(&self) -> usize {
+        self.observed.lock().unwrap().disconnects
+    }
+    fn topics(&self) -> Vec<String> {
+        self.observed.lock().unwrap().topics.clone()
+    }
 }
 async fn packet(socket: &mut TcpStream) -> Option<(u8, Vec<u8>)> {
     let header = socket.read_u8().await.ok()?;
@@ -69,27 +102,47 @@ async fn packet(socket: &mut TcpStream) -> Option<(u8, Vec<u8>)> {
     loop {
         let byte = socket.read_u8().await.ok()?;
         length += usize::from(byte & 127) * multiplier;
-        if byte & 128 == 0 { break; }
+        if byte & 128 == 0 {
+            break;
+        }
         multiplier *= 128;
     }
     let mut bytes = vec![0; length];
     socket.read_exact(&mut bytes).await.ok()?;
     Some((header, bytes))
 }
-struct Files { temp: tempfile::TempDir }
+struct Files {
+    temp: tempfile::TempDir,
+}
 impl Files {
     fn new(a: u16, b: u16) -> Self {
-        let this = Self { temp: tempfile::tempdir().unwrap() };
+        let this = Self {
+            temp: tempfile::tempdir().unwrap(),
+        };
         std::fs::write(this.brokers(), format!("brokers:\n- name: source\n  host: 127.0.0.1\n  port: {a}\n  queue: 1000\n- name: destination\n  host: 127.0.0.1\n  port: {b}\n  throttle: 1/5s\n  queue: 1000\n")).unwrap();
-        std::fs::write(this.rules(), "rules:\n- in: source\n  out: destination\n  topic: test/#\n").unwrap();
+        std::fs::write(
+            this.rules(),
+            "rules:\n- in: source\n  out: destination\n  topic: test/#\n",
+        )
+        .unwrap();
         this
     }
-    fn brokers(&self) -> std::path::PathBuf { self.temp.path().join("brokers.yaml") }
-    fn rules(&self) -> std::path::PathBuf { self.temp.path().join("rules.yaml") }
-    fn snapshot(&self) -> Arc<Snapshot> { Arc::new(Snapshot::load(&self.brokers(), &self.rules()).unwrap()) }
+    fn brokers(&self) -> std::path::PathBuf {
+        self.temp.path().join("brokers.yaml")
+    }
+    fn rules(&self) -> std::path::PathBuf {
+        self.temp.path().join("rules.yaml")
+    }
+    fn snapshot(&self) -> Arc<Snapshot> {
+        Arc::new(Snapshot::load(&self.brokers(), &self.rules()).unwrap())
+    }
 }
 async fn drive(runtime: &mut Runtime) {
-    assert!(tokio::time::timeout(Duration::from_millis(80), runtime.run()).await.is_err());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(80), runtime.run())
+            .await
+            .is_err()
+    );
 }
 async fn setup() -> (Peer, Peer, Files, Runtime) {
     let a = Peer::new().await;
@@ -110,7 +163,10 @@ async fn unchanged_and_policy_only_keep_connection_and_exact_queued_messages() {
     let (_a, b, files, mut runtime) = setup().await;
     let queued = runtime.router().queued();
     let stats = runtime.router().stats().clone();
-    runtime.reload(files.snapshot(), Duration::from_millis(20)).await.unwrap();
+    runtime
+        .reload(files.snapshot(), Duration::from_millis(20))
+        .await
+        .unwrap();
     assert_eq!(runtime.router().queued(), queued);
     assert_eq!(runtime.router().stats(), &stats);
     drive(&mut runtime).await;
@@ -119,19 +175,52 @@ async fn unchanged_and_policy_only_keep_connection_and_exact_queued_messages() {
     assert_eq!(b.topics(), ["test/0"]);
     let mut next = (*files.snapshot()).clone();
     next.brokers[1].throttle = "1/10s".parse::<Throttle>().unwrap();
-    runtime.reload(Arc::new(next), Duration::from_millis(20)).await.unwrap();
-    assert_eq!(runtime.router().queued(), queued, "throttle-only reload preserves the entire FIFO");
+    runtime
+        .reload(Arc::new(next), Duration::from_millis(20))
+        .await
+        .unwrap();
+    assert_eq!(
+        runtime.router().queued(),
+        queued,
+        "throttle-only reload preserves the entire FIFO"
+    );
     drive(&mut runtime).await;
-    assert_eq!(b.topics(), ["test/0", "test/1"], "replacement limiter starts with its normal initial token");
+    assert_eq!(
+        b.topics(),
+        ["test/0", "test/1"],
+        "replacement limiter starts with its normal initial token"
+    );
     let mut next = (**runtime.snapshot()).clone();
     next.brokers[1].queue = Queue::Limited(2);
-    runtime.reload(Arc::new(next), Duration::from_millis(20)).await.unwrap();
-    assert_eq!(runtime.router().queued().iter().map(|q| q.id).collect::<Vec<_>>(), [3, 4]);
+    runtime
+        .reload(Arc::new(next), Duration::from_millis(20))
+        .await
+        .unwrap();
+    assert_eq!(
+        runtime
+            .router()
+            .queued()
+            .iter()
+            .map(|q| q.id)
+            .collect::<Vec<_>>(),
+        [3, 4]
+    );
     assert_eq!(runtime.router().stats().rules[0].dropped_queue_full, 1);
     let mut next = (**runtime.snapshot()).clone();
     next.brokers[1].queue = Queue::Limited(20);
-    runtime.reload(Arc::new(next), Duration::from_millis(20)).await.unwrap();
-    assert_eq!(runtime.router().queued().iter().map(|q| q.id).collect::<Vec<_>>(), [3, 4]);
+    runtime
+        .reload(Arc::new(next), Duration::from_millis(20))
+        .await
+        .unwrap();
+    assert_eq!(
+        runtime
+            .router()
+            .queued()
+            .iter()
+            .map(|q| q.id)
+            .collect::<Vec<_>>(),
+        [3, 4]
+    );
     drive(&mut runtime).await;
     assert_eq!((b.connections(), b.disconnects()), (1, 0));
     assert_eq!(runtime.router().stats().sessions[0].disconnects, 0);
@@ -143,14 +232,23 @@ async fn changed_endpoint_and_credentials_close_old_connection_and_reopen() {
     let replacement = Peer::new().await;
     let mut next = (*files.snapshot()).clone();
     next.brokers[1].port = Some(replacement.port);
-    runtime.reload(Arc::new(next), Duration::from_millis(20)).await.unwrap();
+    runtime
+        .reload(Arc::new(next), Duration::from_millis(20))
+        .await
+        .unwrap();
     drive(&mut runtime).await;
     assert_eq!(b.disconnects(), 1);
     assert_eq!(replacement.connections(), 1);
     assert_eq!(runtime.router().queued().len(), 4);
     let mut next = (**runtime.snapshot()).clone();
-    next.brokers[1].password = Some(mqttxchange::config::secret::Secret::new(format!("{:x}", rand::random::<u128>())));
-    runtime.reload(Arc::new(next), Duration::from_millis(20)).await.unwrap();
+    next.brokers[1].password = Some(mqttxchange::config::secret::Secret::new(format!(
+        "{:x}",
+        rand::random::<u128>()
+    )));
+    runtime
+        .reload(Arc::new(next), Duration::from_millis(20))
+        .await
+        .unwrap();
     drive(&mut runtime).await;
     assert_eq!(replacement.connections(), 2);
     assert_eq!(replacement.disconnects(), 1);
@@ -163,13 +261,22 @@ async fn removed_drains_bounded_and_added_session_starts_without_connecting_at_p
     let mut next = (**runtime.snapshot()).clone();
     next.brokers.remove(1);
     next.rules.clear();
-    runtime.reload(Arc::new(next), Duration::from_millis(20)).await.unwrap();
+    runtime
+        .reload(Arc::new(next), Duration::from_millis(20))
+        .await
+        .unwrap();
     assert_eq!(b.disconnects(), 1);
-    assert_eq!(runtime.router().stats().retired_sessions["destination/shared"].dropped_drain_timeout, 4);
+    assert_eq!(
+        runtime.router().stats().retired_sessions["destination/shared"].dropped_drain_timeout,
+        4
+    );
     assert_eq!(runtime.router().stats().rules[0].dropped_drain_timeout, 4);
     let added = Peer::new().await;
     let files = Files::new(added.port, b.port);
-    runtime.reload(files.snapshot(), Duration::from_millis(20)).await.unwrap();
+    runtime
+        .reload(files.snapshot(), Duration::from_millis(20))
+        .await
+        .unwrap();
     assert_eq!(added.connections(), 0, "preparation never opens a socket");
     drive(&mut runtime).await;
     assert_eq!(added.connections(), 1);
@@ -186,7 +293,16 @@ async fn bad_reload_of_either_file_or_tls_material_changes_nothing_and_logs_erro
     for path in [files.brokers(), files.rules()] {
         let original = std::fs::read(&path).unwrap();
         std::fs::write(&path, "invalid: [").unwrap();
-        assert!(!lifecycle::reload(&mut runtime, &files.brokers(), &files.rules(), false, Duration::from_millis(20)).await);
+        assert!(
+            !lifecycle::reload(
+                &mut runtime,
+                &files.brokers(),
+                &files.rules(),
+                false,
+                Duration::from_millis(20)
+            )
+            .await
+        );
         assert!(Arc::ptr_eq(runtime.snapshot(), &snapshot));
         assert_eq!(runtime.router().queued(), queued);
         assert_eq!(runtime.router().stats(), &stats);
@@ -195,8 +311,21 @@ async fn bad_reload_of_either_file_or_tls_material_changes_nothing_and_logs_erro
     let original = std::fs::read_to_string(files.brokers()).unwrap();
     let pem = files.temp.path().join("invalid.pem");
     std::fs::write(&pem, "not a certificate").unwrap();
-    std::fs::write(files.brokers(), format!("{original}  tls:\n    ca_file: {}\n", pem.display())).unwrap();
-    assert!(!lifecycle::reload(&mut runtime, &files.brokers(), &files.rules(), false, Duration::from_millis(20)).await);
+    std::fs::write(
+        files.brokers(),
+        format!("{original}  tls:\n    ca_file: {}\n", pem.display()),
+    )
+    .unwrap();
+    assert!(
+        !lifecycle::reload(
+            &mut runtime,
+            &files.brokers(),
+            &files.rules(),
+            false,
+            Duration::from_millis(20)
+        )
+        .await
+    );
     assert!(Arc::ptr_eq(runtime.snapshot(), &snapshot));
     assert_eq!(runtime.router().queued(), queued);
     assert_eq!(runtime.router().stats(), &stats);
@@ -209,7 +338,10 @@ async fn bad_reload_of_either_file_or_tls_material_changes_nothing_and_logs_erro
 async fn shutdown_honours_throttle_counts_remainder_and_clean_disconnect() {
     let (_a, b, _files, mut runtime) = setup().await;
     let (capture, _guard) = log_capture::Capture::install();
-    assert_eq!(runtime.shutdown(Duration::from_millis(30)).await.unwrap(), 4);
+    assert_eq!(
+        runtime.shutdown(Duration::from_millis(30)).await.unwrap(),
+        4
+    );
     assert_eq!(b.topics(), ["test/0"]);
     assert_eq!(b.disconnects(), 1);
     assert_eq!(runtime.router().stats().rules[0].forwarded, 1);
@@ -242,10 +374,31 @@ async fn process_signals_dump_reset_bad_reload_paced_drain_and_exit_zero() {
     let files = Files::new(a.port, b.port);
     let log = files.temp.path().join("service.log");
     let mut child = Command::new(env!("CARGO_BIN_EXE_mqttxchange"))
-        .args(["--brokers", files.brokers().to_str().unwrap(), "--rules", files.rules().to_str().unwrap(), "--client-id-prefix", "signal-test", "--drain-timeout", "100ms"])
-        .env_remove("NOTIFY_SOCKET").env_remove("RUST_LOG")
-        .stdout(Stdio::null()).stderr(std::fs::File::create(&log).unwrap()).spawn().unwrap();
-    let signal = |name: &str| { assert!(Command::new("kill").args([name, &child.id().to_string()]).status().unwrap().success()); };
+        .args([
+            "--brokers",
+            files.brokers().to_str().unwrap(),
+            "--rules",
+            files.rules().to_str().unwrap(),
+            "--client-id-prefix",
+            "signal-test",
+            "--drain-timeout",
+            "100ms",
+        ])
+        .env_remove("NOTIFY_SOCKET")
+        .env_remove("RUST_LOG")
+        .stdout(Stdio::null())
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let signal = |name: &str| {
+        assert!(
+            Command::new("kill")
+                .args([name, &child.id().to_string()])
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
     tokio::time::sleep(Duration::from_millis(250)).await;
     a.send.send(200).unwrap();
     tokio::time::sleep(Duration::from_millis(150)).await;
@@ -259,10 +412,14 @@ async fn process_signals_dump_reset_bad_reload_paced_drain_and_exit_zero() {
     signal("-TERM");
     let status = tokio::time::timeout(Duration::from_secs(3), async {
         loop {
-            if let Some(status) = child.try_wait().unwrap() { break status; }
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-    }).await.unwrap();
+    })
+    .await
+    .unwrap();
     assert_eq!(status.code(), Some(0));
     assert_eq!(b.topics(), ["test/0"]);
     assert_eq!(b.disconnects(), 1);

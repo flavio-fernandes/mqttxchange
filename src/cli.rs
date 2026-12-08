@@ -248,8 +248,18 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
     }
     if !cli.check && !cli.print_plan {
         executor()?.block_on(async {
-            let mut runtime = crate::mqtt::runtime::Runtime::from_snapshot(std::sync::Arc::new(snapshot), &instance)?;
-            crate::lifecycle::serve(&mut runtime, &brokers, &rules, cli.allow_loops, cli.drain_timeout).await?;
+            let mut runtime = crate::mqtt::runtime::Runtime::from_snapshot(
+                std::sync::Arc::new(snapshot),
+                &instance,
+            )?;
+            crate::lifecycle::serve(
+                &mut runtime,
+                &brokers,
+                &rules,
+                cli.allow_loops,
+                cli.drain_timeout,
+            )
+            .await?;
             Ok::<(), CliError>(())
         })?;
     }

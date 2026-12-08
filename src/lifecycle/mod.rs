@@ -1,18 +1,39 @@
 //! Unix signals and optional Linux service-manager notification.
 pub mod notify;
-use crate::{cli::CliError, config::{Snapshot, loopcheck::Limits}, mqtt::runtime::Runtime};
+use crate::{
+    cli::CliError,
+    config::{Snapshot, loopcheck::Limits},
+    mqtt::runtime::Runtime,
+};
 use std::{path::Path, sync::Arc, time::Duration};
 
 /// Load both files and all local connection material before touching live state.
 /// Errors are logged and deliberately do not escape to the process boundary.
-pub async fn reload(runtime: &mut Runtime, brokers: &Path, rules: &Path, allow_loops: bool, timeout: Duration) -> bool {
-    let result = match Snapshot::load_with_options(brokers, rules, &|key| std::env::var(key).ok(), allow_loops, Limits::default()) {
-        Ok(snapshot) => runtime.reload(Arc::new(snapshot), timeout).await.map_err(|e| e.to_string()),
+pub async fn reload(
+    runtime: &mut Runtime,
+    brokers: &Path,
+    rules: &Path,
+    allow_loops: bool,
+    timeout: Duration,
+) -> bool {
+    let result = match Snapshot::load_with_options(
+        brokers,
+        rules,
+        &|key| std::env::var(key).ok(),
+        allow_loops,
+        Limits::default(),
+    ) {
+        Ok(snapshot) => runtime
+            .reload(Arc::new(snapshot), timeout)
+            .await
+            .map_err(|e| e.to_string()),
         Err(error) => Err(error.to_string()),
     };
     match result {
         Ok(()) => {
-            for diagnostic in &runtime.snapshot().warnings { tracing::warn!(%diagnostic, "reloaded configuration warning"); }
+            for diagnostic in &runtime.snapshot().warnings {
+                tracing::warn!(%diagnostic, "reloaded configuration warning");
+            }
             true
         }
         Err(error) => {
@@ -26,8 +47,14 @@ pub async fn reload(runtime: &mut Runtime, brokers: &Path, rules: &Path, allow_l
 /// # Errors
 /// Signal setup or internal routing contract failure, never broker unavailability.
 #[cfg(unix)]
-pub async fn serve(runtime: &mut Runtime, brokers: &Path, rules: &Path, allow_loops: bool, timeout: Duration) -> Result<(), CliError> {
-    use tokio::signal::unix::{signal, SignalKind};
+pub async fn serve(
+    runtime: &mut Runtime,
+    brokers: &Path,
+    rules: &Path,
+    allow_loops: bool,
+    timeout: Duration,
+) -> Result<(), CliError> {
+    use tokio::signal::unix::{SignalKind, signal};
     let mut hup = signal(SignalKind::hangup()).map_err(|_| CliError::Signals)?;
     let mut usr1 = signal(SignalKind::user_defined1()).map_err(|_| CliError::Signals)?;
     let mut usr2 = signal(SignalKind::user_defined2()).map_err(|_| CliError::Signals)?;
@@ -37,7 +64,11 @@ pub async fn serve(runtime: &mut Runtime, brokers: &Path, rules: &Path, allow_lo
     notifier.send("READY=1");
     let mut status = tokio::time::interval(Duration::from_secs(1));
     status.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut watchdog = tokio::time::interval(notifier.watchdog_interval().unwrap_or(Duration::from_secs(3600)));
+    let mut watchdog = tokio::time::interval(
+        notifier
+            .watchdog_interval()
+            .unwrap_or(Duration::from_secs(3600)),
+    );
     watchdog.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
@@ -64,7 +95,13 @@ pub async fn serve(runtime: &mut Runtime, brokers: &Path, rules: &Path, allow_lo
 /// # Errors
 /// Internal routing contract failure.
 #[cfg(not(unix))]
-pub async fn serve(runtime: &mut Runtime, _: &Path, _: &Path, _: bool, timeout: Duration) -> Result<(), CliError> {
+pub async fn serve(
+    runtime: &mut Runtime,
+    _: &Path,
+    _: &Path,
+    _: bool,
+    timeout: Duration,
+) -> Result<(), CliError> {
     tokio::select! {
         result = runtime.run() => result?,
         result = tokio::signal::ctrl_c() => { result.map_err(|_| CliError::Signals)?; }

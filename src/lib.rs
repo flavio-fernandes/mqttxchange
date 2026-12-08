@@ -3,8 +3,8 @@
 #![warn(missing_docs)]
 
 pub mod cli;
-pub mod lifecycle;
 pub mod config;
+pub mod lifecycle;
 pub mod mqtt;
 pub mod offline;
 pub mod rate;

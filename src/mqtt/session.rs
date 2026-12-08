@@ -132,12 +132,21 @@ impl MqttSession {
     /// Change subscriptions without replacing the connection. Updates wait for
     /// an outstanding SUBACK, then remove obsolete filters before subscribing.
     pub(crate) fn update_filters(&mut self, session: &Session) {
-        let filters: Vec<_> = session.filters.iter().map(|f| {
-            let mut filter = Filter::new(f.as_str(), QoS::ExactlyOnce);
-            filter.preserve_retain = true;
-            filter
-        }).collect();
-        if self.filters.iter().map(|f| &f.path).eq(filters.iter().map(|f| &f.path)) {
+        let filters: Vec<_> = session
+            .filters
+            .iter()
+            .map(|f| {
+                let mut filter = Filter::new(f.as_str(), QoS::ExactlyOnce);
+                filter.preserve_retain = true;
+                filter
+            })
+            .collect();
+        if self
+            .filters
+            .iter()
+            .map(|f| &f.path)
+            .eq(filters.iter().map(|f| &f.path))
+        {
             return;
         }
         self.desired_filters = Some(filters);
@@ -145,21 +154,36 @@ impl MqttSession {
     }
     fn reconfigure(&mut self) {
         if self.client.is_none() {
-            if let Some(filters) = self.desired_filters.take() { self.filters = filters; }
+            if let Some(filters) = self.desired_filters.take() {
+                self.filters = filters;
+            }
             self.unsubscribe.clear();
             return;
         }
-        if !self.ready { return; }
-        let Some(filters) = &self.desired_filters else { return };
+        if !self.ready {
+            return;
+        }
+        let Some(filters) = &self.desired_filters else {
+            return;
+        };
         let Some(client) = &self.client else { return };
         if self.unsubscribe.is_empty() {
-            self.unsubscribe = self.filters.iter().filter(|old| !filters.iter().any(|new| new.path == old.path)).map(|f| f.path.clone()).collect();
+            self.unsubscribe = self
+                .filters
+                .iter()
+                .filter(|old| !filters.iter().any(|new| new.path == old.path))
+                .map(|f| f.path.clone())
+                .collect();
         }
         while let Some(path) = self.unsubscribe.front() {
-            if client.try_unsubscribe(path.clone()).is_err() { return; }
+            if client.try_unsubscribe(path.clone()).is_err() {
+                return;
+            }
             self.unsubscribe.pop_front();
         }
-        if !filters.is_empty() && client.try_subscribe_many(filters.clone()).is_err() { return; }
+        if !filters.is_empty() && client.try_subscribe_many(filters.clone()).is_err() {
+            return;
+        }
         if let Some(filters) = self.desired_filters.take() {
             self.ready = filters.is_empty();
             self.filters = filters;
@@ -169,10 +193,16 @@ impl MqttSession {
     /// written. The owner bounds this operation; no reconnect occurs here.
     pub(crate) fn poll_close(&mut self, cx: &mut Context<'_>) -> Poll<()> {
         self.closing = true;
-        if self.client.is_none() { self.closed = true; }
-        if self.closed { return Poll::Ready(()); }
+        if self.client.is_none() {
+            self.closed = true;
+        }
+        if self.closed {
+            return Poll::Ready(());
+        }
         let _ = self.poll_receive(cx);
-        if self.closed { return Poll::Ready(()); }
+        if self.closed {
+            return Poll::Ready(());
+        }
         if self.stats.admitted == 0 && !self.disconnect_sent {
             if let Some(client) = &self.client {
                 if client.try_disconnect().is_ok() {
@@ -295,7 +325,9 @@ impl Ingress for MqttSession {
         cx: &mut Context<'_>,
     ) -> Poll<Result<Option<Message>, TransportError>> {
         self.waker = Some(cx.waker().clone());
-        if self.closed { return Poll::Ready(Ok(None)); }
+        if self.closed {
+            return Poll::Ready(Ok(None));
+        }
         self.reconfigure();
         if let Some(retry) = &mut self.retry {
             if retry.as_mut().poll(cx).is_pending() {

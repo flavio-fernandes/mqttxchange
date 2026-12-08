@@ -284,7 +284,11 @@ impl Router {
         };
         let topic_logs = (0..plan.rules.len()).map(|_| ErrorLog::default()).collect();
         Ok(Self {
-            rule_keys: snapshot.rules.iter().map(crate::config::plan::rule_identity).collect(),
+            rule_keys: snapshot
+                .rules
+                .iter()
+                .map(crate::config::plan::rule_identity)
+                .collect(),
             plan,
             transforms,
             gates,
