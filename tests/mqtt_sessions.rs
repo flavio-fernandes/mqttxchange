@@ -4,7 +4,12 @@ use std::{future::poll_fn, process::{Command, Stdio}, task::{Context, Poll, Wake
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::{TcpListener, TcpStream}};
 
 fn snapshot(a: u16, b: u16) -> Snapshot {
-    Snapshot::parse("brokers.test", &format!("brokers:\n- name: source\n  host: 127.0.0.1\n  port: {a}\n- name: destination\n  host: 127.0.0.1\n  port: {b}\n"), "rules.test", "rules:\n- in: source\n  out: destination\n  topic: test/#\n", &|_| None).unwrap()
+    let directory = tempfile::tempdir().unwrap();
+    let brokers = directory.path().join("brokers.yaml");
+    let rules = directory.path().join("rules.yaml");
+    std::fs::write(&brokers, format!("brokers:\n- name: source\n  host: 127.0.0.1\n  port: {a}\n- name: destination\n  host: 127.0.0.1\n  port: {b}\n")).unwrap();
+    std::fs::write(&rules, "rules:\n- in: source\n  out: destination\n  topic: test/#\n").unwrap();
+    Snapshot::load(&brokers, &rules).unwrap()
 }
 fn message(qos: Qos, retain: bool) -> Message {
     Message { topic: "test/value".into(), payload: b"live-message".to_vec(), qos, retain }
