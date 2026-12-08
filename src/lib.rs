@@ -4,5 +4,6 @@
 
 pub mod cli;
 pub mod config;
+pub mod mqtt;
 pub mod rate;
 pub mod route;

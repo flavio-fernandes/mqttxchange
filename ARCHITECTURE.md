@@ -6,7 +6,7 @@ an offline check. `config` owns snapshots and positioned diagnostics; `brokers`,
 pure grammars; `secret` provides zeroizing, non-serializable credential ownership;
 `resolve` resolves scalar indirection before deserialization and preserves source
 coordinates; `validate` enforces schema types and semantic constraints. There is
-no MQTT runtime or message forwarding in this phase. `route::filter::TopicFilter`
+no network runtime yet. The library routes messages through in-memory transports. `route::filter::TopicFilter`
 validates syntax, and `route::matcher::matches` is the router's matching seam: a
 future indexed matcher need not change MQTT semantics. Filter intersection and
 literal-prefix preimages share one exact language representation, including the
@@ -57,8 +57,8 @@ other platforms fail closed for file indirection. TLS checks here are readabilit
 checks only, not certificate validation or broker reachability.
 
 Configuration checks are one-shot, so lifecycle/warning events cannot repeat
-within a check. The runtime counters defined for rules and sessions have no
-applicable events yet and are intentionally not invented here.
+within a check. The router's `Stats` registry owns the applicable rule/session counters; status
+rendering and persistence will consume that registry in a later phase.
 
 ## Pacing primitives
 
@@ -83,3 +83,50 @@ threshold (10k, 100k, 250k, 500k; re-armed below half the threshold).
 The drain order matters for keep-newest: await the token first, then pop the head.
 Popping first and then waiting would hold one message outside the queue where
 eviction cannot reach it, making the effective capacity `queue + 1`.
+
+## Router and transport boundary
+
+`Router::new` builds a plan from the same snapshot as its transforms. `receive`
+never waits: it matches only that session's input rules and appends to its ingress
+queue, counting matches before shedding so loss is attributable to every affected
+rule. `drive` drains each ingress gate through its token bucket, transforms each
+matching delivery, and appends to each destination's independent egress queue.
+Each egress drains through its own bucket. **Egress backpressure never propagates
+to ingress.** A full destination queue drops oldest; an unavailable transport
+leaves the head in that queue, where it remains eligible for eviction.
+
+The core has no tasks or sockets. The owner calls `poll_ingress` for each source
+and `drive` on transport readiness and its returned `next_poll` timer. Each gate
+gets a 64-message quantum; a zero timer means yield and poll again. A drive call
+services ingress gates before egress gates, so a burst submitted before driving
+may shed even with a ready destination. This explicit ordering is also the
+simulator contract. Drop records are returned to the caller, never accumulated
+in router state. Message observation IDs are caller labels, not packet IDs.
+
+`Ingress::poll_receive` and `Egress::poll_publish` are the narrow message seams.
+Pending publish admission **must not send or retain a message**; it registers a
+waker and allows a different head on the next call. Ready success is ordered
+acceptance, not a broker acknowledgement. Accepted QoS packets and packet IDs
+belong to the transport and its bounded in-flight window. The token is consumed
+only on successful acceptance; there is no hidden pending publish outside the
+queue. A rejected publish is counted and discarded; a disconnect retains the
+queued head, disables draining and calls `Egress::reset` to cancel old work and
+release all packet IDs/in-flight slots. Receive-side disconnects must call
+`Router::disconnected` too. Only call `connected` after reconnect and subscription
+restoration; the router does not implement network backoff or resubscription.
+
+`mqtt::fake` provides a finite ingress stream and an ordered egress recorder,
+permanent blocking, N injected disconnects and a held-ACK QoS window. The 50-cycle
+test populates live in-flight state before each failure and proves reset empties
+it, queued work survives, counter vectors stay fixed, and publishing still works.
+This proves the seam's lifecycle, not any future MQTT client's implementation.
+
+`route::transform::Transform` is reusable by offline tools. Its optional API cap
+is clamped to the MQTT 65,535-byte maximum. Retained empty payloads suppress a
+nonempty payload prefix; topic prefixes, QoS and retain are otherwise preserved.
+
+`router::Stats` is the single counter owner. Times are optional Unix milliseconds;
+counts saturate. Queue depth is a live gauge and can decrease. Counters are not yet
+persisted or reconciled across reload. `suspected_loop` is reserved at zero until
+the runtime loop detector is implemented. Payloads are deliberately omitted from
+Debug and all router logs; trace payload rendering is left to observability work.
