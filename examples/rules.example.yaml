@@ -1,0 +1,13 @@
+# Rules use case-sensitive broker names; order is preserved.
+rules:
+  - in: edge                      # Required source broker.
+    out: hub                      # Required destination broker.
+    topic: home/+/temperature     # + = one level, # = remaining levels (last only).
+    prefix: 'edge:'                # Optional prefix for payload bytes.
+    topic_prefix: 'site1/'         # Optional topic prefix, ending at a / boundary.
+  - in: edge
+    out: hub
+    topic: sensors/#              # A literal ? is not a wildcard.
+    # Empty/omitted prefixes leave the original payload/topic unchanged.
+    # Duplicate (in, out, topic, topic_prefix) identities are rejected.
+    # Rules accept the same whole-value env/file indirection as brokers.
