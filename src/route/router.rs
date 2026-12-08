@@ -20,11 +20,14 @@ use std::{
 use tokio::time::Instant;
 
 const QUANTUM: usize = 64;
+mod lifecycle;
 const ERROR_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Monotonic, saturating rule counters. Timestamps are Unix milliseconds.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct RuleStats {
+    /// Entries discarded at a lifecycle drain deadline.
+    pub dropped_drain_timeout: u64,
     /// Matching inbound messages, before ingress queue shedding.
     pub matched: u64,
     /// Publishes accepted by the destination transport (not broker ACKs).
@@ -48,6 +51,8 @@ pub struct RuleStats {
 /// Session counters and gauges, with independent direction depths.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SessionStats {
+    /// Entries discarded at a lifecycle drain deadline (both directions).
+    pub dropped_drain_timeout: u64,
     /// All incoming messages, including nonmatches and later drops.
     pub received: u64,
     /// Accepted outgoing publishes.
@@ -73,8 +78,10 @@ pub struct SessionStats {
 }
 
 /// Single accounting registry; consumers render these same numbers.
-#[derive(Debug)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Stats {
+    /// Removed session counters, retained until an explicit live reset.
+    pub retired_sessions: std::collections::BTreeMap<String, SessionStats>,
     /// Declaration-order rule counters.
     pub rules: Vec<RuleStats>,
     /// Plan-order session counters.
@@ -237,6 +244,7 @@ struct Gates {
 /// Router compiled from one snapshot, with two independent C3 gates per session.
 /// Sessions start disconnected; mark connected only after subscriptions are ready.
 pub struct Router {
+    rule_keys: Vec<String>,
     plan: Plan,
     transforms: Vec<Transform>,
     gates: Vec<Gates>,
@@ -270,11 +278,17 @@ impl Router {
             .map(|r| Transform::new(r, topic_limit.unwrap_or(MQTT_TOPIC_LIMIT)))
             .collect();
         let stats = Stats {
+            retired_sessions: std::collections::BTreeMap::new(),
             rules: vec![RuleStats::default(); plan.rules.len()],
             sessions: vec![SessionStats::default(); plan.sessions.len()],
         };
         let topic_logs = (0..plan.rules.len()).map(|_| ErrorLog::default()).collect();
         Ok(Self {
+            rule_keys: snapshot
+                .rules
+                .iter()
+                .map(crate::config::plan::rule_identity)
+                .collect(),
             plan,
             transforms,
             gates,

@@ -122,6 +122,27 @@ impl<T> BoundedQueue<T> {
     }
 
     /// Number of entries held.
+    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.items.iter_mut()
+    }
+
+    /// Resize in place, returning evicted oldest entries for attribution.
+    pub fn resize(&mut self, policy: Queue) -> Vec<T> {
+        let replacement = Self::new(self.label.clone(), policy);
+        self.capacity = replacement.capacity;
+        self.unbounded = replacement.unbounded;
+        let mut dropped = Vec::new();
+        while self.items.len() > self.capacity {
+            if let Some(item) = self.items.pop_front() {
+                dropped.push(item);
+                self.dropped_queue_full = self.dropped_queue_full.saturating_add(1);
+                self.on_drop(Instant::now());
+            }
+        }
+        dropped
+    }
+
+    /// Number of entries held.
     #[must_use]
     pub fn len(&self) -> usize {
         self.items.len()

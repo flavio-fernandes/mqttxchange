@@ -3,7 +3,7 @@ use serde::Deserialize;
 use std::path::PathBuf;
 
 /// System roots (`true`) or explicit TLS options.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, PartialEq, Eq, Clone)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Tls {
     /// Only `true` is accepted by configuration validation.
@@ -13,7 +13,7 @@ pub enum Tls {
 }
 
 /// Optional files are checked for readability during offline validation.
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct TlsOptions {
     /// Custom trust store path.

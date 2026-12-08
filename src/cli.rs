@@ -43,6 +43,9 @@ pub struct Cli {
     /// Logging threshold; `RUST_LOG` applies when this is omitted.
     #[arg(long, global = true, value_parser = ["error", "warn", "info", "debug", "trace", "off"])]
     pub log_level: Option<String>,
+    /// Maximum paced queue drain before disconnecting (e.g. 5s).
+    #[arg(long, default_value = "5s", value_parser = parse_window)]
+    pub drain_timeout: Duration,
 }
 
 /// Offline dry runs: no broker is contacted and no credential is printed.
@@ -121,6 +124,9 @@ pub enum CliError {
     /// Invalid filter or already initialized logging.
     #[error("cannot initialize logging; expected a valid RUST_LOG filter")]
     Logging,
+    /// Signal registration failed.
+    #[error("cannot register process signal handlers")]
+    Signals,
     /// A session plan could not be constructed.
     #[error(transparent)]
     Plan(#[from] crate::config::plan::PlanError),
@@ -242,8 +248,18 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
     }
     if !cli.check && !cli.print_plan {
         executor()?.block_on(async {
-            let mut runtime = crate::mqtt::runtime::Runtime::new(&snapshot, &instance)?;
-            runtime.run().await?;
+            let mut runtime = crate::mqtt::runtime::Runtime::from_snapshot(
+                std::sync::Arc::new(snapshot),
+                &instance,
+            )?;
+            crate::lifecycle::serve(
+                &mut runtime,
+                &brokers,
+                &rules,
+                cli.allow_loops,
+                cli.drain_timeout,
+            )
+            .await?;
             Ok::<(), CliError>(())
         })?;
     }

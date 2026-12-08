@@ -5,6 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use zeroize::Zeroizing;
 
 /// An owned credential. Access must be explicit; formatting always redacts it.
+#[derive(Clone)]
 pub struct Secret<T: zeroize::Zeroize>(Zeroizing<T>);
 
 impl Secret<String> {
