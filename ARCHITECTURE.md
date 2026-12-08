@@ -150,3 +150,78 @@ The simulator advances to the earlier of the next input time and the router's
 `next_poll`, then receives before it drives. That is the order the drop-selection
 tests use, and `tests/offline.rs` replays that table through the simulator at both
 the ingress and the egress gate.
+
+## TLS backend: rustls (decided by building, C7)
+
+The `tls:` schema and behaviour are unchanged; only the backend moved from
+`native-tls` (system OpenSSL) to rustls. The deciding test was the static musl
+build the container image needs, run on unchanged `main` (8906c3a, `native-tls`):
+
+```
+podman run --rm -v "$PWD":/w -w /w rust:1 sh -c \
+  'rustup target add x86_64-unknown-linux-musl && cargo build --release --locked --target x86_64-unknown-linux-musl'
+```
+
+It fails in `openssl-sys`, which needs an OpenSSL built for musl that no Debian
+package provides:
+
+```
+error: failed to run custom build command for `openssl-sys v0.9.118`
+  Could not find directory of OpenSSL installation, and this `-sys` crate cannot
+  proceed without this knowledge.
+  $HOST = x86_64-unknown-linux-gnu
+  $TARGET = x86_64-unknown-linux-musl
+```
+
+Making that work means vendoring and cross-building OpenSSL (perl, a musl C
+toolchain, OpenSSL's release and CVE cadence inside our binary), or linking the
+host's OpenSSL dynamically, which is what the old Ubuntu 18.04 deployment host
+would then dictate. rustls removes OpenSSL from the binary and from the host.
+
+rustls is not C-free: its crypto providers (`aws-lc-rs`, which rumqttc's
+`tokio-rustls` enables by default, and `ring`, which `rustls-webpki` 0.102 pulls
+in) compile C/assembly. With the same literal command, the rustls tree also stops,
+because `rust:1` has no musl C compiler:
+
+```
+error: failed to run custom build command for `ring v0.17.14`
+  error occurred in cc-rs: failed to find tool "x86_64-linux-musl-gcc": No such file or directory (os error 2)
+```
+
+Adding Debian's `musl-tools` package to the build stage is the whole fix:
+
+```
+podman run --rm -v "$PWD":/w -w /w rust:1 sh -c 'apt-get update -qq && apt-get install -y -qq musl-tools \
+  && rustup target add x86_64-unknown-linux-musl && cargo build --release --locked --target x86_64-unknown-linux-musl'
+    Finished `release` profile [optimized] target(s) in 42.96s
+$ ldd target/x86_64-unknown-linux-musl/release/mqttxchange
+        statically linked
+```
+
+and that 8.5 MB binary runs unchanged in an Alpine image (`mqttxchange --version`
+inside `eclipse-mosquitto:2`). The `Containerfile` build stage must therefore
+install `musl-tools`; nothing else is needed at run time.
+
+Mapping, so behaviour stays identical: `tls: true` trusts the system store
+(`rustls-native-certs`: the platform bundle, honouring `SSL_CERT_FILE` and
+`SSL_CERT_DIR`); `ca_file` adds its PEM certificates to that store, as
+OpenSSL's `add_root_certificate` did; `client_cert`/`client_key` remain a PEM
+chain and a PKCS#8 PEM key; `insecure_skip_verify` accepts any certificate and
+name (handshake signatures are still checked). The rustls provider is set
+explicitly (`aws-lc-rs`) so that two compiled-in providers never make the
+process-default choice ambiguous.
+
+`mqtt::failure::classify` is the single classification of connection errors
+for sessions and `--probe`: auth-failure, refused, tls-failure (with a stable
+`reason`, e.g. `certificate-unknown-issuer`, `client-certificate-required`),
+timeout, unreachable. It inspects the rustls error inside rumqttc's I/O errors,
+because a TLS 1.3 server rejects a client certificate only after the client's
+side of the handshake is done, so that alert arrives on the CONNACK read.
+Because that alert is often lost to the TCP reset that follows it, a TLS
+connection that is established and then dropped before CONNACK is reported as
+`tls-failure reason=closed-after-handshake`; a refused TCP connect stays
+`unreachable`. Known limit: in the live test against Mosquitto the drop arrives
+as an error that rumqttc does not distinguish from a TCP failure, so a missing
+client certificate can still be reported as `unreachable` (fast, never as a
+timeout); the client never received the alert that would prove it was TLS.
+Raw library errors are still never formatted.

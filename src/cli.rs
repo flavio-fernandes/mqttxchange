@@ -13,6 +13,7 @@ use std::{io::IsTerminal, path::PathBuf, time::Duration};
 /// Validate an MQTT exchange configuration without contacting any broker.
 #[derive(Debug, Parser)]
 #[command(version, about)]
+#[allow(clippy::struct_excessive_bools)] // Independent command-line switches.
 pub struct Cli {
     /// Offline dry run; omit for the validation flags below.
     #[command(subcommand)]
@@ -29,6 +30,10 @@ pub struct Cli {
     /// Print resolved sessions and rule bindings without contacting brokers.
     #[arg(long)]
     pub print_plan: bool,
+    /// Connect once to every broker, print success / auth-failure / tls-failure /
+    /// timeout / unreachable / refused with latency, then exit (1 unless all succeed).
+    #[arg(long)]
+    pub probe: bool,
     /// Disable loop protection (dangerous, including for retained messages).
     #[arg(long, global = true)]
     pub allow_loops: bool,
@@ -119,6 +124,17 @@ pub enum CliError {
     /// A session plan could not be constructed.
     #[error(transparent)]
     Plan(#[from] crate::config::plan::PlanError),
+    /// `--probe` found at least one broker that did not accept a connection.
+    #[error("probe: {failed} of {total} brokers did not accept a connection; see the lines above")]
+    Probe {
+        /// Brokers that failed.
+        failed: usize,
+        /// Brokers probed.
+        total: usize,
+    },
+    /// `--probe` could not start.
+    #[error(transparent)]
+    ProbeSetup(#[from] crate::mqtt::probe::ProbeError),
     /// Non-Unix callers must supply an explicit instance if the OS name is unavailable.
     #[error("cannot determine hostname; set --client-id-prefix or MQTTXCHANGE_INSTANCE")]
     Hostname,
@@ -221,16 +237,39 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
     if cli.print_plan {
         print!("{}", plan.render());
     }
+    if cli.probe {
+        return probe(&snapshot);
+    }
     if !cli.check && !cli.print_plan {
-        let executor = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| CliError::Executor)?;
-        executor.block_on(async {
+        executor()?.block_on(async {
             let mut runtime = crate::mqtt::runtime::Runtime::new(&snapshot, &instance)?;
             runtime.run().await?;
             Ok::<(), CliError>(())
         })?;
+    }
+    Ok(())
+}
+
+fn executor() -> Result<tokio::runtime::Runtime, CliError> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| CliError::Executor)
+}
+
+/// Connect to every broker once and print one classified line per broker.
+fn probe(snapshot: &Snapshot) -> Result<(), CliError> {
+    let reports = executor()?.block_on(crate::mqtt::probe::probe(
+        snapshot,
+        crate::mqtt::probe::PROBE_TIMEOUT,
+    ))?;
+    print!("{}", crate::mqtt::probe::render(&reports));
+    let failed = reports.iter().filter(|r| r.outcome.is_err()).count();
+    if failed > 0 {
+        return Err(CliError::Probe {
+            failed,
+            total: reports.len(),
+        });
     }
     Ok(())
 }

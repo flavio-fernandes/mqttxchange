@@ -46,9 +46,21 @@ received/published counters retain their admission-based meanings.
 `bookkeeping()` exposes actual sampled rumqttc inflight/pending gauges and the
 transport admission count plus discarded-generation count for lifecycle tests.
 
-TLS uses system trust by default, with optional PEM CA and PKCS#8 PEM client
-identity. Local malformed material is a startup configuration error; remote TLS
-and authentication failures retry. Disabling verification is explicitly warned.
+TLS uses rustls (see ARCHITECTURE.md for why): system trust by default, with
+optional PEM CA and PKCS#8 PEM client identity. Local malformed material is a
+startup configuration error naming the `tls.` field; remote TLS and
+authentication failures retry. The failure log carries `state=` (`auth-failure`,
+`refused`, `tls-failure`, `timeout`, `unreachable`) and, for TLS, `reason=`.
+`insecure_skip_verify: true` logs a WARN on every connection (each CONNACK),
+not rate-limited, because every such connection is unauthenticated.
+
+`tests/tls_live.rs` proves TLS against a real `eclipse-mosquitto:2` with a CA,
+server and client certificates generated at test time (never committed): server
+TLS with `ca_file` and a message across the bridge, mutual TLS (and rejection
+without the certificate), a wrong CA failing within milliseconds as
+`tls-failure reason=certificate-unknown-issuer`, and `insecure_skip_verify`
+warning on each of three connects. Without podman/docker those tests print
+`SKIP`; `scripts/live-smoke.sh` runs them with `MQTTX_REQUIRE_LIVE=1`.
 
 ## Verification
 
