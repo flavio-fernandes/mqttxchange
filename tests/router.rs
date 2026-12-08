@@ -1,5 +1,8 @@
 //! Router contracts exercised through C1 snapshots, C2 plans and C3 gates.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+#[path = "support/log_capture.rs"]
+mod log_capture;
+use log_capture::Capture;
 use mqttxchange::{
     config::{Snapshot, brokers::Broker, rules::Rule},
     mqtt::{
@@ -535,29 +538,9 @@ fn ingress_eviction_counts_each_matching_rule_and_one_session_drop() {
     assert_eq!(router.stats().rules[1].dropped_queue_full, 1);
 }
 
-#[derive(Clone, Default)]
-struct Capture(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
-impl std::io::Write for Capture {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 #[tokio::test(start_paused = true)]
 async fn topic_guard_logs_are_rate_limited_with_exact_suppression_counts() {
-    let capture = Capture::default();
-    let writer = capture.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(move || writer.clone())
-        .with_ansi(false)
-        .without_time()
-        .with_max_level(tracing::Level::TRACE)
-        .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let (capture, _guard) = Capture::install();
     let config = snapshot("", "", false);
     let mut router = Router::new(&config, "test", Some(1)).unwrap();
     let mut transports: Vec<_> = (0..3).map(|_| FakeEgress::recording()).collect();

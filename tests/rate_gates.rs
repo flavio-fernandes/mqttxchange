@@ -1,9 +1,9 @@
 //! Deterministic limiter pacing, keep-newest drop selection, ceiling and shedding logs.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-use std::{
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+#[path = "support/log_capture.rs"]
+mod log_capture;
+use log_capture::Capture;
+use std::time::Duration;
 
 use mqttxchange::rate::{
     Direction, GateLabel,
@@ -16,42 +16,6 @@ const MS: Duration = Duration::from_millis(1);
 
 fn label() -> GateLabel {
     GateLabel::new("hub", Direction::Out)
-}
-
-#[derive(Clone, Default)]
-struct Capture(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for Capture {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Capture {
-    fn install() -> (Self, tracing::subscriber::DefaultGuard) {
-        let capture = Self::default();
-        let writer = capture.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(move || writer.clone())
-            .with_ansi(false)
-            .without_time()
-            .with_max_level(tracing::Level::TRACE)
-            .finish();
-        (capture, tracing::subscriber::set_default(subscriber))
-    }
-
-    fn lines(&self, needle: &str) -> Vec<String> {
-        String::from_utf8(self.0.lock().unwrap().clone())
-            .unwrap()
-            .lines()
-            .filter(|line| line.contains(needle))
-            .map(str::to_owned)
-            .collect()
-    }
 }
 
 #[tokio::test(start_paused = true)]
