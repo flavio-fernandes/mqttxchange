@@ -72,6 +72,7 @@ async fn until(session: &mut MqttSession, condition: impl Fn(&MqttSession) -> bo
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // One end-to-end assertion sequence across 50 generations.
 async fn fifty_reconnects_clear_populated_real_client_and_subscribe_before_drain() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -111,7 +112,11 @@ async fn fifty_reconnects_clear_populated_real_client_and_subscribe_before_drain
                 // Withhold PUBACK/PUBREC: every outgoing slot is occupied.
                 release_rx.recv().await.unwrap();
                 if cycle % 2 == 0 {
-                    assert_eq!(socket.read(&mut byte).await.unwrap(), 0, "reset must close old socket");
+                    assert_eq!(
+                        socket.read(&mut byte).await.unwrap(),
+                        0,
+                        "reset must close old socket"
+                    );
                 }
                 // Odd cycles drop the peer socket with occupied client state.
             } else {
@@ -185,6 +190,57 @@ async fn fifty_reconnects_clear_populated_real_client_and_subscribe_before_drain
     println!(
         "reconnect: 50 populated windows (16 QoS1/2 each), 50 socket closures; every reset inflight=0 pending=0 admitted=0; final publish ACKed; SUBSCRIBE/SUBACK before every drain"
     );
+}
+
+#[path = "support/log_capture.rs"]
+mod log_capture;
+
+#[tokio::test]
+async fn all_brokers_down_is_not_a_startup_failure() {
+    let first = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let second = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let config = snapshot(first.local_addr().unwrap().port(), second.local_addr().unwrap().port());
+    drop((first, second));
+    let mut runtime = Runtime::new(&config, "down").unwrap();
+    assert!(tokio::time::timeout(Duration::from_millis(150), runtime.run()).await.is_err());
+    assert!(runtime.router().stats().sessions.iter().all(|s| s.connects == 0));
+}
+
+#[tokio::test]
+async fn authentication_failures_are_redacted_and_rate_limited() {
+    use mqttxchange::config::secret::Secret;
+    let (capture, _guard) = log_capture::Capture::install();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut config = snapshot(port, port.wrapping_add(1));
+    let username = format!("u-{:032x}", rand::random::<u128>());
+    let password = format!("p-{:032x}", rand::random::<u128>());
+    config.brokers[0].username = Some(Secret::new(username.clone()));
+    config.brokers[0].password = Some(Secret::new(password.clone()));
+    let plan = Plan::build(&config, "auth").unwrap();
+    let source = plan.sessions.iter().find(|s| s.broker == "source").unwrap();
+    let mut session = MqttSession::new(&config.brokers[0], source).unwrap();
+    let server = tokio::spawn(async move {
+        for _ in 0..4 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            assert_eq!(packet(&mut socket).await.0, 0x10);
+            socket.write_all(&[0x20, 3, 0, 0x86, 0]).await.unwrap();
+        }
+    });
+    for attempts in 1..=4 {
+        until(&mut session, |s| s.bookkeeping().resets == attempts).await;
+        assert!(!session.ready());
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(5)).await;
+        tokio::time::resume();
+    }
+    server.await.unwrap();
+    assert_eq!(capture.lines("MQTT unavailable").len(), 1);
+    let lines = capture.lines("").join("\n");
+    assert!(lines.contains("auth=\"user:<redacted>\""));
+    assert!(!lines.contains(&username));
+    assert!(!lines.contains(&password));
+    println!("authentication: 4 real CONNACK rejections, 1 warning, credentials absent at TRACE");
 }
 
 struct Brokers {
