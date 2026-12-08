@@ -59,7 +59,9 @@ case-insensitive units:
 Count and queue must be positive integers. Zero, overflow, unknown units and
 malformed expressions fail. Unlimited queue means no user limit, not a promise of
 unbounded runtime memory. Pacing with keep-newest queues trades delivery for
-freshness; a later runtime may shed acknowledged messages under congestion.
+freshness; the router may shed acknowledged QoS 1/2 messages under congestion.
+This is not a store-and-forward broker. A blocked destination can cause shedding
+even without a throttle, and unlimited queues still have a safety ceiling.
 
 Rules require string `in`, `out`, `topic`. Optional string `prefix` prepends payload
 bytes; `topic_prefix` prepends topic levels (both default empty). A nonempty topic
@@ -206,7 +208,7 @@ and disabled TLS verification. Every diagnostic carries file:line:column.
 
 Structured tracing events include only applicable fields. There are no message
 payloads or credential values at any logging level. A check emits lifecycle events
-once and terminates, so no repeat suppression or runtime counters are needed yet.
+once and terminates. Library routing events and counters are documented below.
 
 ## Contributor verification
 
@@ -246,3 +248,59 @@ themselves; these are the events and counters they provide for the router.
 Counters, read through accessors: limiter `granted` and `throttled_delayed` (calls
 that waited for a token); queue `pushed`, `popped`, `dropped_queue_full` and
 `depth` (the `current_queue_depth`). All are `u64` and saturate.
+
+## Routing, retained clears and runtime accounting
+
+Payload output is `prefix` bytes followed by input bytes, with no separator.
+Topic output is `topic_prefix` followed by the concrete received topic. QoS 0,
+1 and 2 and the retain flag are preserved. An **empty retained payload is a
+retained DELETE**: the payload stays exactly empty, suppressing `prefix`, while
+`topic_prefix` still applies. Empty non-retained payloads get the prefix as usual.
+
+Retained clears have **no shedding exemption**. A flood of other topics can evict
+a clear and leave a stale retained value at the destination indefinitely. Increase
+`queue` or relax `throttle` when that risk is unacceptable; the queue keeps newest
+messages globally per session direction, not the newest value per topic.
+
+The library's `Router::new` optional `topic_limit` argument is a UTF-8 byte cap,
+clamped to 65,535. `None` uses that MQTT maximum. Overlong rewrites are dropped,
+not published. This is an API option, not a new YAML field or CLI flag.
+
+Counters are available via `Router::stats()` (no status command yet):
+
+| Scope | Counters/gauges |
+|---|---|
+| Rule | `matched` at receive before ingress shedding; `forwarded` on accepted publish; `throttled_delayed` once when an entry first waits at a gate's head (can count once in each direction); `dropped_queue_full` at either gate; `publish_errors` on each failed admission; `dropped_topic_too_long`; `retained_prefix_suppressed` only for a nonempty prefix; optional `last_forwarded_at`, `last_drop_at` in Unix milliseconds |
+| Session | `received` including nonmatches; `published` on admission; `connects`, `disconnects` on reported state transitions; optional `connected_since`; `current_queue_depth` = `ingress_queue_depth` + `egress_queue_depth` (not in-flight packets); `dropped_queue_full` per evicted entry; `throttled_delayed` per delayed head; `suspected_loop` reserved at zero |
+
+Ingress drops are charged to every rule matching the evicted message. Egress
+drops are charged to the rule that produced the evicted delivery, not the new
+arrival. All counts saturate; gauges decrease on drain. `forwarded`/`published`
+mean transport acceptance, **not** confirmed delivery or broker acknowledgement.
+A disconnect keeps unaccepted queued messages; accepted in-flight packets may be
+lost when a clean connection resets. No persistence guarantee is implied.
+
+New event inventory:
+
+* `debug`, target `mqttxchange::messages`: `message received; matching rules selected`
+  with broker, session, direction, concrete topic, byte length, QoS, retain and
+  matching rule indices (empty means no match); `publish accepted by transport`
+  with the same fields and the single producing rule. No payload contents.
+* `debug`: `retained delete; payload prefix suppressed`, with destination broker,
+  session, rule, direction, rewritten topic and zero payload bytes.
+* `error`: `rewritten topic too long; dropped, shorten topic_prefix or remove the
+  routing cycle`, with broker, session, rule, direction, resulting topic bytes,
+  effective limit and `suppressed`; at most once per rule per 60 seconds.
+* `error`: `publish rejected; dropped, check destination policy`, with broker,
+  session, rule, direction and `suppressed`; at most once per session per 60 seconds.
+* `info`: connected/subscriptions-ready and disconnected/in-flight-cleared state
+  transitions with broker/session; emitted only on actual state changes. The
+  session owner must apply reconnect backoff, so repeated attempts are not a
+  router spin loop.
+* `trace`: `router token bucket empty; delaying queued head`, with broker and
+  direction, once per delayed entry at each gate. Queue warnings retain the C3
+  rate limits above. Router diagnostics never include raw transport error strings.
+
+Error repeat suppression reports skipped lines when that condition next logs.
+A terminal suppressed count remains available in the exact action counters;
+there is no background summary task in the pure router.
