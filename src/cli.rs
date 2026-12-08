@@ -1,17 +1,27 @@
 //! CLI and deterministic configuration discovery for offline checking.
-use crate::config::Snapshot;
+use crate::{
+    config::{Snapshot, duration::Window},
+    mqtt::transport::{Message, Qos},
+    offline::{
+        Format, OfflineError, explain,
+        simulate::{self, Options},
+    },
+};
 use clap::Parser;
-use std::{io::IsTerminal, path::PathBuf};
+use std::{io::IsTerminal, path::PathBuf, time::Duration};
 
 /// Validate an MQTT exchange configuration without contacting any broker.
 #[derive(Debug, Parser)]
 #[command(version, about)]
 pub struct Cli {
+    /// Offline dry run; omit for the validation flags below.
+    #[command(subcommand)]
+    pub command: Option<Command>,
     /// Broker YAML path (overrides `MQTTXCHANGE_BROKERS` and search paths).
-    #[arg(long)]
+    #[arg(long, global = true)]
     pub brokers: Option<PathBuf>,
     /// Rules YAML path (overrides `MQTTXCHANGE_RULES` and search paths).
-    #[arg(long)]
+    #[arg(long, global = true)]
     pub rules: Option<PathBuf>,
     /// Validate both files, print provenance and exit without networking.
     #[arg(long)]
@@ -20,14 +30,69 @@ pub struct Cli {
     #[arg(long)]
     pub print_plan: bool,
     /// Disable loop protection (dangerous, including for retained messages).
-    #[arg(long)]
+    #[arg(long, global = true)]
     pub allow_loops: bool,
     /// Instance component of client ids; overrides `MQTTXCHANGE_INSTANCE` and hostname.
-    #[arg(long)]
+    #[arg(long, global = true)]
     pub client_id_prefix: Option<String>,
     /// Logging threshold; `RUST_LOG` applies when this is omitted.
-    #[arg(long, value_parser = ["error", "warn", "info", "debug", "trace", "off"])]
+    #[arg(long, global = true, value_parser = ["error", "warn", "info", "debug", "trace", "off"])]
     pub log_level: Option<String>,
+}
+
+/// Offline dry runs: no broker is contacted and no credential is printed.
+#[derive(Debug, clap::Subcommand)]
+pub enum Command {
+    /// Show what every rule would do with one hypothetical message, and why.
+    Explain(ExplainArgs),
+    /// Replay a file of messages through the real router on a virtual clock.
+    Simulate(SimulateArgs),
+}
+
+/// `explain` options.
+#[derive(Debug, clap::Args)]
+pub struct ExplainArgs {
+    /// Concrete topic of the hypothetical message (no wildcards).
+    #[arg(long)]
+    pub topic: String,
+    /// Payload text; empty when omitted.
+    #[arg(long, default_value = "")]
+    pub payload: String,
+    /// Set the retain flag; with an empty payload this is a retained delete.
+    #[arg(long)]
+    pub retain: bool,
+    /// Inbound `QoS`, carried through unchanged.
+    #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=2))]
+    pub qos: u8,
+    /// Output format.
+    #[arg(long, value_enum, default_value_t = Format::Text)]
+    pub format: Format,
+    /// Byte cap on rewritten topics (default and maximum: 65535).
+    #[arg(long)]
+    pub max_topic_bytes: Option<usize>,
+}
+
+/// `simulate` options.
+#[derive(Debug, clap::Args)]
+pub struct SimulateArgs {
+    /// Message file; the format is documented in CONFIGURATION.md.
+    #[arg(long)]
+    pub input: PathBuf,
+    /// Stop after this much virtual time (e.g. 10s); default: run until drained.
+    #[arg(long = "for", value_parser = parse_window)]
+    pub for_: Option<Duration>,
+    /// Output format.
+    #[arg(long, value_enum, default_value_t = Format::Text)]
+    pub format: Format,
+    /// Byte cap on rewritten topics (default and maximum: 65535).
+    #[arg(long)]
+    pub max_topic_bytes: Option<usize>,
+}
+
+fn parse_window(text: &str) -> Result<Duration, String> {
+    text.parse::<Window>()
+        .map(|window| window.0)
+        .map_err(|error| error.to_string())
 }
 
 /// Startup errors, without untrusted configuration values.
@@ -51,6 +116,12 @@ pub enum CliError {
     /// Non-Unix callers must supply an explicit instance if the OS name is unavailable.
     #[error("cannot determine hostname; set --client-id-prefix or MQTTXCHANGE_INSTANCE")]
     Hostname,
+    /// An `explain` or `simulate` dry run failed.
+    #[error(transparent)]
+    Offline(#[from] OfflineError),
+    /// The `simulate --input` file could not be read.
+    #[error("{0}:1:1: cannot read simulate input; expected a readable UTF-8 file")]
+    Input(String),
 }
 
 /// Discover a file with injectable environment and filesystem predicates.
@@ -86,10 +157,12 @@ pub fn discover(
 /// # Errors
 /// Returns configuration, discovery or startup errors for the main shim to map to exit 1.
 pub fn run(cli: Cli) -> Result<(), CliError> {
+    // A dry run's report is its output; routine lifecycle lines would only be noise.
+    let default_level = if cli.command.is_some() { "warn" } else { "info" };
     let filter = match cli.log_level {
         Some(level) => tracing_subscriber::EnvFilter::try_new(level),
         None => tracing_subscriber::EnvFilter::try_new(
-            std::env::var("RUST_LOG").unwrap_or_else(|_| "info".to_owned()),
+            std::env::var("RUST_LOG").unwrap_or_else(|_| default_level.to_owned()),
         ),
     }
     .map_err(|_| CliError::Logging)?;
@@ -100,7 +173,7 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
         .without_time()
         .try_init()
         .map_err(|_| CliError::Logging)?;
-    if !cli.check && !cli.print_plan {
+    if cli.command.is_none() && !cli.check && !cli.print_plan {
         return Err(CliError::RuntimeUnavailable);
     }
     let env = |name: &str| std::env::var(name).ok();
@@ -113,6 +186,10 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
         cli.allow_loops,
         crate::config::loopcheck::Limits::default(),
     )?;
+    if let Some(command) = cli.command {
+        print!("{}", dry_run(&snapshot, command)?);
+        return Ok(());
+    }
     let instance = cli
         .client_id_prefix
         .or_else(|| env("MQTTXCHANGE_INSTANCE"))
@@ -138,6 +215,48 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
         print!("{}", plan.render());
     }
     Ok(())
+}
+
+/// Render an `explain` or `simulate` report for a validated snapshot.
+fn dry_run(snapshot: &Snapshot, command: Command) -> Result<String, CliError> {
+    match command {
+        Command::Explain(args) => {
+            let qos = match args.qos {
+                0 => Qos::AtMostOnce,
+                1 => Qos::AtLeastOnce,
+                _ => Qos::ExactlyOnce,
+            };
+            let message = Message {
+                topic: args.topic,
+                payload: args.payload.into_bytes(),
+                qos,
+                retain: args.retain,
+            };
+            Ok(explain::explain(
+                snapshot,
+                &message,
+                args.max_topic_bytes,
+                args.format,
+            )?)
+        }
+        Command::Simulate(args) => {
+            let file = args.input.display().to_string();
+            let text =
+                std::fs::read_to_string(&args.input).map_err(|_| CliError::Input(file.clone()))?;
+            let inputs = crate::offline::input::parse(&text, &file).map_err(OfflineError::from)?;
+            let options = Options {
+                until: args.for_,
+                topic_limit: args.max_topic_bytes,
+            };
+            Ok(simulate::simulate(
+                snapshot,
+                &inputs,
+                options,
+                &file,
+                args.format,
+            )?)
+        }
+    }
 }
 
 #[allow(clippy::unnecessary_wraps)] // The non-Unix branch can fail.

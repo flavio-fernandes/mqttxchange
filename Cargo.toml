@@ -16,7 +16,7 @@ thiserror = "2"
 zeroize = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["rt", "test-util", "time"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["process", "system"] }
