@@ -91,7 +91,11 @@ async fn fifty_reconnects_clear_populated_real_client_and_subscribe_before_drain
     let port = listener.local_addr().unwrap().port();
     let config = snapshot(port, port.wrapping_add(1));
     let mut plan = Plan::build(&config, "reconnect").unwrap();
-    let source = plan.sessions.iter_mut().find(|s| s.broker == "source").unwrap();
+    let source = plan
+        .sessions
+        .iter_mut()
+        .find(|s| s.broker == "source")
+        .unwrap();
     source.filters.insert("other/+".parse().unwrap());
     let mut session = MqttSession::new(&config.brokers[source.broker_index], source).unwrap();
     let (release_tx, mut release_rx) = tokio::sync::mpsc::channel::<()>(1);
@@ -155,7 +159,11 @@ async fn fifty_reconnects_clear_populated_real_client_and_subscribe_before_drain
         release_tx.send(()).await.unwrap();
         until(&mut session, MqttSession::ready).await;
         let fresh = session.bookkeeping();
-        assert_eq!((fresh.in_flight, fresh.pending, fresh.admitted), (0, 0, 0), "fresh rumqttc state after SUBACK, cycle {cycle}");
+        assert_eq!(
+            (fresh.in_flight, fresh.pending, fresh.admitted),
+            (0, 0, 0),
+            "fresh rumqttc state after SUBACK, cycle {cycle}"
+        );
         let count = if cycle < 50 { 16 } else { 1 };
         for index in 0..count {
             let qos = if index % 2 == 0 {
