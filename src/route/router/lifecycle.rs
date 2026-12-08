@@ -1,5 +1,8 @@
 //! Queue/counter migration is separate from the hot routing path.
-use super::*;
+use super::{
+    Context, Direction, DropReason, Egress, GateLabel, Limiter, Progress, Router, RouterError,
+    RuleStats, SessionStats, timestamp,
+};
 use std::collections::BTreeMap;
 
 impl Router {

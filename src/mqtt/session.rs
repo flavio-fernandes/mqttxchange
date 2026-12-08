@@ -49,13 +49,19 @@ pub struct Bookkeeping {
     pub resets: u64,
 }
 
+#[derive(PartialEq, Eq)]
+enum Closing {
+    Open,
+    Draining,
+    DisconnectSent,
+    Closed,
+}
+
 /// Poll-driven real transport. Always poll ingress, including output-only sessions:
 /// it drives ACKs, keepalive, reconnect timers and subscription readiness.
 /// Dropping this value cancels its socket and every outstanding operation.
 pub struct MqttSession {
-    closing: bool,
-    closed: bool,
-    disconnect_sent: bool,
+    closing: Closing,
     desired_filters: Option<Vec<Filter>>,
     unsubscribe: std::collections::VecDeque<String>,
     options: MqttOptions,
@@ -96,9 +102,7 @@ impl MqttSession {
             })
             .collect();
         Ok(Self {
-            closing: false,
-            closed: false,
-            disconnect_sent: false,
+            closing: Closing::Open,
             desired_filters: None,
             unsubscribe: std::collections::VecDeque::new(),
             options,
@@ -192,24 +196,26 @@ impl MqttSession {
     /// Flush admitted publishes, send MQTT DISCONNECT and wait until it is
     /// written. The owner bounds this operation; no reconnect occurs here.
     pub(crate) fn poll_close(&mut self, cx: &mut Context<'_>) -> Poll<()> {
-        self.closing = true;
-        if self.client.is_none() {
-            self.closed = true;
+        if self.closing == Closing::Open {
+            self.closing = Closing::Draining;
         }
-        if self.closed {
+        if self.client.is_none() {
+            self.closing = Closing::Closed;
+        }
+        if self.closing == Closing::Closed {
             return Poll::Ready(());
         }
         let _ = self.poll_receive(cx);
-        if self.closed {
+        if self.closing == Closing::Closed {
             return Poll::Ready(());
         }
-        if self.stats.admitted == 0 && !self.disconnect_sent {
-            if let Some(client) = &self.client {
-                if client.try_disconnect().is_ok() {
-                    self.disconnect_sent = true;
-                    cx.waker().wake_by_ref();
-                }
-            }
+        if self.stats.admitted == 0
+            && self.closing == Closing::Draining
+            && let Some(client) = &self.client
+            && client.try_disconnect().is_ok()
+        {
+            self.closing = Closing::DisconnectSent;
+            cx.waker().wake_by_ref();
         }
         Poll::Pending
     }
@@ -225,8 +231,8 @@ impl MqttSession {
         }
     }
     fn failed(&mut self, kind: &'static str, reason: Option<&'static str>) {
-        if self.closing {
-            self.closed = true;
+        if self.closing != Closing::Open {
+            self.closing = Closing::Closed;
             self.next = None;
             self.client = None;
             self.ready = false;
@@ -268,7 +274,7 @@ impl MqttSession {
     fn event(&mut self, event: Event) -> Result<Option<Message>, &'static str> {
         match event {
             Event::Outgoing(rumqttc::Outgoing::Disconnect) => {
-                self.closed = true;
+                self.closing = Closing::Closed;
                 self.next = None;
                 self.client = None;
                 self.ready = false;
@@ -325,7 +331,7 @@ impl Ingress for MqttSession {
         cx: &mut Context<'_>,
     ) -> Poll<Result<Option<Message>, TransportError>> {
         self.waker = Some(cx.waker().clone());
-        if self.closed {
+        if self.closing == Closing::Closed {
             return Poll::Ready(Ok(None));
         }
         self.reconfigure();

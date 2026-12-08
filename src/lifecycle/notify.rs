@@ -1,4 +1,4 @@
-//! Optional sd_notify, with no socket operations when NOTIFY_SOCKET is absent.
+//! Optional `sd_notify`, with no socket operations when `NOTIFY_SOCKET` is absent.
 use std::time::Duration;
 
 /// Best-effort service-manager notifier. Errors disable notification after one
@@ -12,8 +12,8 @@ pub struct Notifier {
     watchdog: Option<Duration>,
 }
 impl Notifier {
-    /// Read only the systemd notification variables. WATCHDOG_PID, when set,
-    /// must match this process; the period is half WATCHDOG_USEC.
+    /// Read only the systemd notification variables. `WATCHDOG_PID`, when set,
+    /// must match this process; the period is half `WATCHDOG_USEC`.
     #[must_use]
     pub fn from_env() -> Self {
         #[cfg(target_os = "linux")]
