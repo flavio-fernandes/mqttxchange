@@ -66,6 +66,7 @@ impl Runtime {
                     Poll::Ready(Ok(Some(message))) => {
                         self.router.receive(index, self.next_id, message)?;
                         self.next_id = self.next_id.wrapping_add(1);
+                        cx.waker().wake_by_ref();
                     }
                     Poll::Ready(Err(_)) => {
                         self.router.disconnected(index, session)?;

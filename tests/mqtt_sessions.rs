@@ -110,11 +110,10 @@ async fn fifty_reconnects_clear_populated_real_client_and_subscribe_before_drain
                 }
                 // Withhold PUBACK/PUBREC: every outgoing slot is occupied.
                 release_rx.recv().await.unwrap();
-                assert_eq!(
-                    socket.read(&mut byte).await.unwrap(),
-                    0,
-                    "reset must close old socket"
-                );
+                if cycle % 2 == 0 {
+                    assert_eq!(socket.read(&mut byte).await.unwrap(), 0, "reset must close old socket");
+                }
+                // Odd cycles drop the peer socket with occupied client state.
             } else {
                 let (header, publish) = packet(&mut socket).await;
                 assert_eq!((header >> 1) & 3, 1);
@@ -162,11 +161,16 @@ async fn fifty_reconnects_clear_populated_real_client_and_subscribe_before_drain
                     .poll_publish(&mut cx, &message(Qos::AtLeastOnce, false))
                     .is_pending()
             );
-            session.reset();
+            if cycle % 2 == 0 {
+                session.reset();
+                release_tx.send(()).await.unwrap();
+            } else {
+                release_tx.send(()).await.unwrap();
+                until(&mut session, |s| s.bookkeeping().resets == cycle + 1).await;
+            }
             let state = session.bookkeeping();
             assert_eq!((state.in_flight, state.pending, state.admitted), (0, 0, 0));
             assert_eq!(state.resets, cycle + 1);
-            release_tx.send(()).await.unwrap();
             // Advance only retry time; keep socket IO on the real clock.
             tokio::time::pause();
             tokio::time::advance(Duration::from_secs(61)).await;

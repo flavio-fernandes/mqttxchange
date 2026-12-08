@@ -122,7 +122,7 @@ impl MqttSession {
             suppressed: 0,
         })
     }
-    /// True only after the whole filter union has been acknowledged at QoS 2.
+    /// True only after the whole filter union has been acknowledged at `QoS` 2.
     #[must_use]
     pub fn ready(&self) -> bool {
         self.ready
