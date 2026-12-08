@@ -55,7 +55,11 @@ impl Json {
                     escape(key, out);
                     out.push_str(": ");
                     value.write(out, depth + 1);
-                    out.push_str(if index + 1 < fields.len() { ",\n" } else { "\n" });
+                    out.push_str(if index + 1 < fields.len() {
+                        ",\n"
+                    } else {
+                        "\n"
+                    });
                 }
                 indent(out, depth);
                 out.push('}');

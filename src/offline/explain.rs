@@ -54,7 +54,10 @@ pub fn explain(
         .iter()
         .map(|planned| {
             let outcome = if matches(&planned.filter, &message.topic) {
-                match router.transform(planned.rule_index).map(|t| t.apply(message)) {
+                match router
+                    .transform(planned.rule_index)
+                    .map(|t| t.apply(message))
+                {
                     Some(Ok(out)) => Outcome::Forward {
                         message: out.message,
                         suppressed: out.prefix_suppressed,
@@ -164,9 +167,17 @@ impl View<'_> {
             self.session(row.input),
             self.session(row.output)
         );
-        let _ = write!(out, "  out topic    {}{}", rule.topic_prefix, self.message.topic);
+        let _ = write!(
+            out,
+            "  out topic    {}{}",
+            rule.topic_prefix, self.message.topic
+        );
         if !rule.topic_prefix.is_empty() {
-            let _ = write!(out, "  (topic_prefix {})", quoted(rule.topic_prefix.as_bytes()));
+            let _ = write!(
+                out,
+                "  (topic_prefix {})",
+                quoted(rule.topic_prefix.as_bytes())
+            );
         }
         let size = self.message.payload.len();
         let prefix = rule.prefix.len();
@@ -220,7 +231,10 @@ impl View<'_> {
             let _ = write!(line, ", {too_long} dropped (topic too long)");
         }
         if suppressed > 0 {
-            let _ = write!(line, ", prefix suppressed on {suppressed} (retained delete)");
+            let _ = write!(
+                line,
+                ", prefix suppressed on {suppressed} (retained delete)"
+            );
         }
         line
     }
@@ -271,7 +285,10 @@ impl View<'_> {
         match &row.outcome {
             Outcome::NoMatch(reason) => fields.push(("reason", Json::str(*reason))),
             Outcome::TooLong(error) => {
-                fields.push(("source", Json::Obj(session_json(row.input, &sessions[row.input]))));
+                fields.push((
+                    "source",
+                    Json::Obj(session_json(row.input, &sessions[row.input])),
+                ));
                 fields.push((
                     "destination",
                     Json::Obj(session_json(row.output, &sessions[row.output])),
@@ -289,7 +306,10 @@ impl View<'_> {
                 message,
                 suppressed,
             } => {
-                fields.push(("source", Json::Obj(session_json(row.input, &sessions[row.input]))));
+                fields.push((
+                    "source",
+                    Json::Obj(session_json(row.input, &sessions[row.input])),
+                ));
                 fields.push((
                     "destination",
                     Json::Obj(session_json(row.output, &sessions[row.output])),

@@ -74,9 +74,26 @@ fn golden(name: &str, args: &[&str]) -> String {
     actual
 }
 
-const FANOUT: &[&str] = &["explain", "--topic", "home/kitchen/temp", "--payload", "21.5"];
-const NO_MATCH: &[&str] = &["explain", "--topic", "garage/door", "--payload", "open"];
-const DELETE: &[&str] = &["explain", "--topic", "home/kitchen/temp", "--retain"];
+const FANOUT: &[&str] = &[
+    "explain",
+    "--topic",
+    "home/kitchen/temp",
+    "--payload",
+    "21.5",
+];
+const NO_MATCH: &[&str] = &[
+    "explain",
+    "--topic",
+    "garage/door",
+    "--payload",
+    "open",
+];
+const DELETE: &[&str] = &[
+    "explain",
+    "--topic",
+    "home/kitchen/temp",
+    "--retain",
+];
 const TOO_LONG: &[&str] = &[
     "explain",
     "--topic",
@@ -172,7 +189,11 @@ fn input_format_errors_name_the_line() {
     );
     let error = parse("a/b two words\n", "in.txt").unwrap_err();
     assert!(error.to_string().starts_with("in.txt:1: expected qos="));
-    let parsed = parse("# c\n\n@1.5s from=edge a/b \"x \\\"y\\\"\" qos=2 retain\n+250ms a/c retain\nd/e\n", "f").unwrap();
+    let parsed = parse(
+        "# c\n\n@1.5s from=edge a/b \"x \\\"y\\\"\" qos=2 retain\n+250ms a/c retain\nd/e\n",
+        "f",
+    )
+    .unwrap();
     assert_eq!(parsed.len(), 3);
     assert_eq!(parsed[0].line, 3);
     assert_eq!(parsed[0].at, Duration::from_millis(1500));
@@ -286,7 +307,10 @@ fn table_snapshot(source: &str, destination: &str) -> Snapshot {
 fn simulate_reproduces_the_c3_drop_selection_table_at_either_gate() {
     for case in CASES {
         let policy = format!("throttle: {}\nqueue: {}\n", case.throttle, case.queue);
-        let inputs: Vec<InputMessage> = (case.arrivals.iter().enumerate())
+        let inputs: Vec<InputMessage> = case
+            .arrivals
+            .iter()
+            .enumerate()
             .map(|(index, &ms)| InputMessage {
                 line: index + 1,
                 at: Duration::from_millis(ms),
@@ -304,10 +328,14 @@ fn simulate_reproduces_the_c3_drop_selection_table_at_either_gate() {
             ("ingress", table_snapshot(&policy, "")),
         ] {
             let report = run(&snapshot, &inputs, Options::default(), "table").unwrap();
-            let delivered: Vec<(u64, u64)> = (report.delivered.iter())
+            let delivered: Vec<(u64, u64)> = report
+                .delivered
+                .iter()
                 .map(|d| (d.id, u64::try_from(d.at.as_millis()).unwrap()))
                 .collect();
-            let dropped: Vec<u64> = (report.discarded.iter())
+            let dropped: Vec<u64> = report
+                .discarded
+                .iter()
                 .inspect(|d| assert_eq!(d.reason, Reason::QueueFull, "{}", case.name))
                 .map(|d| d.id)
                 .collect();

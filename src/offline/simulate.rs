@@ -243,7 +243,12 @@ impl<'a> Sim<'a> {
     }
 
     fn receive(&mut self, id: u64, input: &InputMessage) -> Result<(), OfflineError> {
-        let sessions: Vec<usize> = self.router.plan().sessions.iter().enumerate()
+        let sessions: Vec<usize> = self
+            .router
+            .plan()
+            .sessions
+            .iter()
+            .enumerate()
             .filter(|(_, s)| input.from.as_ref().is_none_or(|b| *b == s.broker))
             .filter(|(_, s)| s.filters.iter().any(|f| matches(f, &input.message.topic)))
             .map(|(index, _)| index)
@@ -362,7 +367,8 @@ impl View<'_> {
     }
 
     fn topic(&self, id: u64) -> &str {
-        self.input(id).map_or("", |input| input.message.topic.as_str())
+        self.input(id)
+            .map_or("", |input| input.message.topic.as_str())
     }
 
     fn line(&self, id: u64) -> usize {
@@ -379,7 +385,11 @@ impl View<'_> {
     fn reason_text(&self, discard: &Discard) -> String {
         let gate = discard.gate.map(|(session, direction)| {
             let session = &self.sessions[session];
-            (session.broker.as_str(), direction, queue_text(session.queue))
+            (
+                session.broker.as_str(),
+                direction,
+                queue_text(session.queue),
+            )
         });
         match (discard.reason, gate) {
             (Reason::QueueFull, Some((broker, dir, queue))) => {
@@ -393,10 +403,12 @@ impl View<'_> {
                 self.report.topic_limit
             ),
             (Reason::PublishRejected, _) => "publish rejected by the destination".to_owned(),
-            (Reason::NoMatchingRule, _) => match self.input(discard.id).and_then(|i| i.from.as_deref()) {
-                Some(broker) => format!("no matching rule takes input from {broker}"),
-                None => "no matching rule".to_owned(),
-            },
+            (Reason::NoMatchingRule, _) => {
+                match self.input(discard.id).and_then(|i| i.from.as_deref()) {
+                    Some(broker) => format!("no matching rule takes input from {broker}"),
+                    None => "no matching rule".to_owned(),
+                }
+            }
             (Reason::AfterWindow, _) => "after the --for window; never sent".to_owned(),
             (Reason::QueueFull | Reason::ThrottledOut, None) => discard.reason.key().to_owned(),
         }
@@ -411,7 +423,9 @@ impl View<'_> {
         );
         for (index, session) in self.destinations() {
             let _ = writeln!(out, "\ndestination {}", session_text(index, session));
-            let delivered: Vec<_> = report.delivered.iter()
+            let delivered: Vec<_> = report
+                .delivered
+                .iter()
                 .filter(|d| d.session == index)
                 .collect();
             section(&mut out, "delivered", delivered.len());
@@ -428,7 +442,9 @@ impl View<'_> {
                     yes_no(d.message.retain)
                 );
             }
-            let dropped: Vec<_> = report.discarded.iter()
+            let dropped: Vec<_> = report
+                .discarded
+                .iter()
                 .filter(|d| d.destination == Some(index))
                 .collect();
             section(&mut out, "dropped", dropped.len());
@@ -444,7 +460,9 @@ impl View<'_> {
                 );
             }
         }
-        let unrouted: Vec<_> = report.discarded.iter()
+        let unrouted: Vec<_> = report
+            .discarded
+            .iter()
             .filter(|d| d.destination.is_none())
             .collect();
         out.push_str(if unrouted.is_empty() {
@@ -467,7 +485,9 @@ impl View<'_> {
     }
 
     fn count(&self, reason: Reason) -> usize {
-        self.report.discarded.iter()
+        self.report
+            .discarded
+            .iter()
             .filter(|d| d.reason == reason)
             .count()
     }
@@ -493,7 +513,9 @@ impl View<'_> {
             .destinations()
             .map(|(index, session)| {
                 let mut fields = session_json(index, session);
-                let delivered = report.delivered.iter()
+                let delivered = report
+                    .delivered
+                    .iter()
                     .filter(|d| d.session == index)
                     .map(|d| {
                         Json::Obj(vec![
@@ -511,7 +533,9 @@ impl View<'_> {
                         ])
                     })
                     .collect();
-                let dropped = report.discarded.iter()
+                let dropped = report
+                    .discarded
+                    .iter()
                     .filter(|d| d.destination == Some(index))
                     .map(|d| self.discard_json(d))
                     .collect();
@@ -520,7 +544,9 @@ impl View<'_> {
                 Json::Obj(fields)
             })
             .collect();
-        let unrouted = report.discarded.iter()
+        let unrouted = report
+            .discarded
+            .iter()
             .filter(|d| d.destination.is_none())
             .map(|d| self.discard_json(d))
             .collect();

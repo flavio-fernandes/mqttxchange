@@ -158,7 +158,11 @@ pub fn discover(
 /// Returns configuration, discovery or startup errors for the main shim to map to exit 1.
 pub fn run(cli: Cli) -> Result<(), CliError> {
     // A dry run's report is its output; routine lifecycle lines would only be noise.
-    let default_level = if cli.command.is_some() { "warn" } else { "info" };
+    let default_level = if cli.command.is_some() {
+        "warn"
+    } else {
+        "info"
+    };
     let filter = match cli.log_level {
         Some(level) => tracing_subscriber::EnvFilter::try_new(level),
         None => tracing_subscriber::EnvFilter::try_new(

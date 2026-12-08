@@ -154,7 +154,9 @@ fn tokenize(raw: &str) -> Result<Vec<Token>, &'static str> {
                             Some('r') => '\r',
                             Some('t') => '\t',
                             Some(c @ ('\\' | '"')) => c,
-                            _ => return Err("unknown escape; expected \\\\, \\\", \\n, \\r or \\t"),
+                            _ => {
+                                return Err("unknown escape; expected \\\\, \\\", \\n, \\r or \\t");
+                            }
                         }),
                         Some(c) => text.push(c),
                     }
