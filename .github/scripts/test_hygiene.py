@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Construct synthetic canaries at runtime; never commit credential-like fixtures."""
+import importlib.util
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).with_name("hygiene.py").resolve()
+SPEC = importlib.util.spec_from_file_location("hygiene", SCRIPT)
+hygiene = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(hygiene)
+
+
+def ip(*octets):
+    return ".".join(map(str, octets))
+
+
+class HygieneTests(unittest.TestCase):
+    def test_network_boundaries(self):
+        for octets in ((10, 0, 0, 0), (10, 255, 255, 255), (172, 16, 0, 0),
+                       (172, 31, 255, 255), (192, 168, 0, 0), (192, 168, 255, 255),
+                       (100, 64, 0, 0), (100, 127, 255, 255)):
+            with self.subTest(octets=octets):
+                self.assertTrue(list(hygiene.findings(ip(*octets))))
+        for octets in ((172, 15, 255, 255), (172, 32, 0, 0), (100, 63, 255, 255),
+                       (100, 128, 0, 0), (127, 0, 0, 1), (192, 0, 2, 1),
+                       (198, 51, 100, 2), (203, 0, 113, 3)):
+            with self.subTest(octets=octets):
+                self.assertFalse(list(hygiene.findings(ip(*octets))))
+
+    def test_hosts_keys_and_credentials(self):
+        samples = ["synthetic." + suffix for suffix in
+                   ("lan", "local", "internal", "home", "corp", "home.arpa", "ts.net")]
+        samples += ["-----BEGIN " + kind + "PRIVATE KEY-----" for kind in ("", "RSA ", "EC ", "OPENSSH ", "ENCRYPTED ")]
+        samples += ["ghp_" + "A" * 36, "github_pat_" + "B" * 60, "AKIA" + "C" * 16,
+                    "xoxb-" + "1" * 24, "sk-" + "D" * 32, "AIza" + "E" * 35,
+                    "eyJ" + "F" * 16 + "." + "G" * 16 + "." + "H" * 16,
+                    "password: " + "synthetic-canary-value", '"api_key": "' + "Z" * 24 + '"',
+                    "MQTTX_HUB_PW=" + "synthetic-canary-value", "mqtt://user:" + "canary" + "@broker.invalid"]
+        for sample in samples:
+            with self.subTest(index=samples.index(sample)):
+                self.assertTrue(list(hygiene.findings(sample)))
+
+    def test_examples_and_runtime_sources(self):
+        for sample in ("broker-a.invalid", "localhost", "password: ${MQTTX_HUB_PW}",
+                       "password: file:/run/secrets/cloud.pw", "password: example-password",
+                       "password: placeholder-password", "password: null", "password: {generated}"):
+            with self.subTest(sample=sample):
+                self.assertFalse(list(hygiene.findings(sample)))
+
+    def test_tracked_tree_red_green_and_no_value_disclosure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q", directory], check=True)
+            file = root / "canary.txt"
+            file.write_text("host: broker.invalid\n")
+            subprocess.run(["git", "add", "canary.txt"], cwd=root, check=True)
+            def run():
+                return subprocess.run([sys.executable, str(SCRIPT)], cwd=root, text=True, capture_output=True)
+            self.assertEqual(run().returncode, 0)
+            canary = "canary." + "lan"
+            file.write_text(canary + "\n")
+            result = run()
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("private-hostname", result.stdout)
+            self.assertNotIn(canary, result.stdout)
+            file.write_text("host: broker.invalid\n")
+            self.assertEqual(run().returncode, 0)
+            # Binary files are not silently exempted either.
+            file.write_bytes(b"\0\xff" + ("ghp_" + "A" * 36).encode())
+            self.assertEqual(run().returncode, 1)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
