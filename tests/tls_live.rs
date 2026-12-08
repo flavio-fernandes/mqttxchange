@@ -166,7 +166,7 @@ fn snapshot(dir: &std::path::Path, source_tls: &str, destination_tls: &str, port
     .unwrap();
     std::fs::write(
         &rules,
-        "rules:\n- in: source\n  out: destination\n  topic: in/#\n  prefix: hop/\n",
+        "rules:\n- in: source\n  out: destination\n  topic: in/#\n  topic_prefix: hop/\n",
     )
     .unwrap();
     Snapshot::load(&brokers, &rules).unwrap()
