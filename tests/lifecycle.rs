@@ -442,11 +442,13 @@ async fn process_notifies_ready_with_down_brokers_watchdog_and_sigint_exit_zero(
     assert!(seen.iter().any(|s| s == "READY=1"));
     assert!(seen.iter().any(|s| s == "STATUS=0/2 brokers connected"));
     assert!(ticks[1].duration_since(ticks[0]) >= Duration::from_millis(70));
-    assert!(Command::new("kill")
-        .args(["-INT", &child.id().to_string()])
-        .status()
-        .unwrap()
-        .success());
+    assert!(
+        Command::new("kill")
+            .args(["-INT", &child.id().to_string()])
+            .status()
+            .unwrap()
+            .success()
+    );
     let status = tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             if let Some(status) = child.try_wait().unwrap() {
