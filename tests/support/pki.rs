@@ -1,3 +1,4 @@
+#![allow(dead_code)] // Shared by several test crates; each uses a subset.
 //! Throwaway test PKI generated at run time; nothing here is ever committed.
 use rcgen::{
     BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,

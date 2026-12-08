@@ -3,7 +3,7 @@
 set -euo pipefail
 bin=$(realpath "${1:-target/debug/mqttxchange}")
 work=$(mktemp -d)
-trap 'rm -f "$work/cloud.pw" "$work/brokers.yaml" "$work/rules.yaml" "$work/good.out" "$work/bad.out" "$work/input.txt" "$work/dry.out"; rmdir "$work"' EXIT
+trap 'rm -f "$work/cloud.pw" "$work/brokers.yaml" "$work/rules.yaml" "$work/good.out" "$work/bad.out" "$work/input.txt" "$work/dry.out" "$work/probe.out"; rmdir "$work"' EXIT
 cd "$work"
 MQTTX_CLOUD_PW=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 MQTTX_HUB_USER=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
@@ -57,3 +57,16 @@ for format in text json; do
     done
 done
 printf 'check-secrets: PASS (explain and simulate, text and json, trace logging; credential values absent)\n'
+# --probe really sends the credentials, so its report and trace logging must not echo them.
+printf '%s\n' 'brokers:' '  - name: cloud' '    host: 127.0.0.1' '    port: 9' '    username: ${MQTTX_HUB_USER}' \
+    '    password: file:cloud.pw' > brokers.yaml
+printf '%s\n' 'rules: []' > rules.yaml
+set +e
+"$bin" --brokers brokers.yaml --rules rules.yaml --log-level trace --probe > probe.out 2>&1
+rc=$?
+set -e
+assert_redacted probe.out
+test "$rc" -eq 1
+grep -Eq '^probe broker=cloud endpoint=127\.0\.0\.1:9 result=(unreachable|timeout) latency_ms=[0-9]+$' probe.out
+grep -Fxq 'probe: 0/1 brokers reachable' probe.out
+printf 'check-secrets: PASS (--probe at trace: classified, exit 1, credential values absent)\n'
