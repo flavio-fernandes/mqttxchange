@@ -105,7 +105,7 @@ fn golden(name: &str, args: &[&str]) -> String {
 
 #[test]
 fn golden_config_covers_all_sources_and_both_file_permission_classes() {
-    let output = run_cli(&["--check", "--log-level", "off"]);
+    let output = golden("check.txt", &["--check", "--log-level", "off"]);
     for source in [
         "brokers[0].host: literal",
         "brokers[2].username: env:MQTTX_GOLDEN_USER",
