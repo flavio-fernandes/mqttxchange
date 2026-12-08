@@ -162,7 +162,7 @@ fn retained_clear_table_and_qos_retain_fidelity() {
                     },
                 )
                 .unwrap();
-            assert!(drive(&mut router, &mut transports).dropped.is_empty());
+            assert_eq!(drive(&mut router, &mut transports).dropped, []);
             assert_eq!(
                 transports[1].recorded(),
                 &[Message {
@@ -204,7 +204,7 @@ fn topic_length_guard_uses_utf8_bytes_and_protocol_cap() {
         let result = drive(&mut router, &mut transports);
         assert_eq!(result.dropped.len(), 1);
         assert_eq!(result.dropped[0].reason, DropReason::TopicTooLong);
-        assert!(transports[1].recorded().is_empty());
+        assert_eq!(transports[1].recorded(), []);
         assert_eq!(router.stats().rules[0].dropped_topic_too_long, 1);
         assert_eq!(router.stats().rules[0].forwarded, 0);
     }
@@ -222,7 +222,7 @@ fn blocked_egress_never_backpressures_shared_ingress_and_drops_oldest() {
     transports[1] = FakeEgress::blocked();
     let mut dropped = Vec::new();
     for id in 1..=10 {
-        assert!(router.receive(0, id, message(id)).unwrap().is_empty());
+        assert_eq!(router.receive(0, id, message(id)).unwrap(), []);
         dropped.extend(drive(&mut router, &mut transports).dropped);
         assert_eq!(transports[2].recorded().len(), usize::try_from(id).unwrap());
     }
@@ -235,7 +235,7 @@ fn blocked_egress_never_backpressures_shared_ingress_and_drops_oldest() {
             .iter()
             .all(|d| d.rule == 0 && d.direction == Direction::Out)
     );
-    assert!(transports[1].recorded().is_empty());
+    assert_eq!(transports[1].recorded(), []);
     assert_eq!(router.stats().sessions[1].current_queue_depth, 3);
     transports[1].set_blocked(false);
     drive(&mut router, &mut transports);
@@ -493,4 +493,87 @@ fn rejected_publish_is_not_counted_as_forwarded() {
     assert_eq!(router.stats().rules[0].publish_errors, 1);
     assert_eq!(router.stats().rules[0].forwarded, 0);
     assert_eq!(router.stats().sessions[1].published, 0);
+}
+
+#[test]
+fn shared_destination_attributes_eviction_to_old_rule_not_new_rule() {
+    let mut config = snapshot("", "queue: 1\n", true);
+    config.rules[0].topic = "sensor/x".into();
+    config.rules[1].topic = "sensor/y".into();
+    config.rules[1].output = "b".into();
+    let (mut router, mut transports) = setup(&config);
+    transports[1] = FakeEgress::blocked();
+    router.receive(0, 1, message(1)).unwrap();
+    drive(&mut router, &mut transports);
+    let mut newer = message(2);
+    newer.topic = "sensor/y".into();
+    router.receive(0, 2, newer).unwrap();
+    let result = drive(&mut router, &mut transports);
+    assert_eq!(result.dropped[0].id, 1);
+    assert_eq!(result.dropped[0].rule, 0);
+    assert_eq!(router.stats().rules[0].dropped_queue_full, 1);
+    assert_eq!(router.stats().rules[1].dropped_queue_full, 0);
+    transports[1].set_blocked(false);
+    drive(&mut router, &mut transports);
+    assert_eq!(transports[1].recorded()[0].payload, b"c:2");
+}
+
+#[test]
+fn ingress_eviction_counts_each_matching_rule_and_one_session_drop() {
+    let (mut router, _) = setup(&snapshot("queue: 1\n", "", true));
+    router.receive(0, 1, message(1)).unwrap();
+    let dropped = router.receive(0, 2, message(2)).unwrap();
+    assert_eq!(dropped.len(), 2);
+    assert_eq!(dropped[0].rule, 0);
+    assert_eq!(dropped[1].rule, 1);
+    for drop in &dropped {
+        assert_eq!(drop.id, 1);
+        assert_eq!(drop.direction, Direction::In);
+    }
+    assert_eq!(router.stats().sessions[0].dropped_queue_full, 1);
+    assert_eq!(router.stats().rules[0].dropped_queue_full, 1);
+    assert_eq!(router.stats().rules[1].dropped_queue_full, 1);
+}
+
+#[derive(Clone, Default)]
+struct Capture(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+impl std::io::Write for Capture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn topic_guard_logs_are_rate_limited_with_exact_suppression_counts() {
+    let capture = Capture::default();
+    let writer = capture.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .with_ansi(false)
+        .without_time()
+        .with_max_level(tracing::Level::TRACE)
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let config = snapshot("", "", false);
+    let mut router = Router::new(&config, "test", Some(1)).unwrap();
+    let mut transports: Vec<_> = (0..3).map(|_| FakeEgress::recording()).collect();
+    for id in 1..=3 {
+        router.receive(0, id, message(id)).unwrap();
+        drive(&mut router, &mut transports);
+    }
+    tokio::time::advance(Duration::from_secs(60)).await;
+    router.receive(0, 4, message(4)).unwrap();
+    drive(&mut router, &mut transports);
+    let output = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
+    let errors: Vec<_> = output.lines().filter(|s| s.contains("ERROR")).collect();
+    assert_eq!(errors.len(), 2, "{output}");
+    assert!(errors[0].contains("suppressed=0"));
+    assert!(errors[1].contains("suppressed=2"));
+    assert!(errors[1].contains("rule=0"));
+    assert!(errors[1].contains("broker=b"));
+    assert_eq!(router.stats().rules[0].dropped_topic_too_long, 4);
 }
