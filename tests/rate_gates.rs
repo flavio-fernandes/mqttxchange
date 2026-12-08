@@ -72,16 +72,27 @@ async fn pacing_burst_and_refill_cap() {
     assert_eq!((limiter.granted(), limiter.throttled_delayed()), (12, 2));
 
     tokio::time::sleep(Duration::from_secs(3600)).await;
-    assert_eq!(limiter.available(Instant::now()), Some(10), "refill caps at N");
+    assert_eq!(
+        limiter.available(Instant::now()),
+        Some(10),
+        "refill caps at N"
+    );
     let t1 = Instant::now();
     for _ in 0..10 {
         limiter.acquire().await;
     }
     assert_eq!(t1.elapsed(), Duration::ZERO);
-    assert_eq!(limiter.try_acquire(Instant::now()), Err(600 * MS), "no 11th banked");
+    assert_eq!(
+        limiter.try_acquire(Instant::now()),
+        Err(600 * MS),
+        "no 11th banked"
+    );
     limiter.acquire().await;
     let after_idle = t1.elapsed();
-    assert!(after_idle >= 600 * MS && after_idle < 602 * MS, "{after_idle:?}");
+    assert!(
+        after_idle >= 600 * MS && after_idle < 602 * MS,
+        "{after_idle:?}"
+    );
     assert_eq!((limiter.granted(), limiter.throttled_delayed()), (23, 3));
 }
 
@@ -92,10 +103,25 @@ async fn smooth_refill_and_unlimited() {
     for _ in 0..3 {
         limiter.try_acquire(now).unwrap();
     }
-    assert_eq!(limiter.try_acquire(now), Err(Duration::from_nanos(333_333_334)));
-    assert!(limiter.try_acquire(now + Duration::from_nanos(333_333_333)).is_err());
-    assert!(limiter.try_acquire(now + Duration::from_nanos(333_333_334)).is_ok());
-    assert_eq!(limiter.throttled_delayed(), 0, "try_acquire never counts a delay");
+    assert_eq!(
+        limiter.try_acquire(now),
+        Err(Duration::from_nanos(333_333_334))
+    );
+    assert!(
+        limiter
+            .try_acquire(now + Duration::from_nanos(333_333_333))
+            .is_err()
+    );
+    assert!(
+        limiter
+            .try_acquire(now + Duration::from_nanos(333_333_334))
+            .is_ok()
+    );
+    assert_eq!(
+        limiter.throttled_delayed(),
+        0,
+        "try_acquire never counts a delay"
+    );
 
     let mut open = Limiter::new(label(), "unlimited".parse().unwrap());
     let t0 = Instant::now();
@@ -103,7 +129,10 @@ async fn smooth_refill_and_unlimited() {
         open.acquire().await;
     }
     assert_eq!(t0.elapsed(), Duration::ZERO);
-    assert_eq!((open.granted(), open.throttled_delayed(), open.available(t0)), (1000, 0, None));
+    assert_eq!(
+        (open.granted(), open.throttled_delayed(), open.available(t0)),
+        (1000, 0, None)
+    );
 }
 
 struct Case {
@@ -211,15 +240,41 @@ async fn drop_selection_table() {
             }
             advance(MS).await;
         }
-        assert_eq!(next, case.arrivals.len(), "{}: arrivals must ascend", case.name);
-        assert_eq!(delivered, case.delivered, "{}: delivered set/time/order", case.name);
+        assert_eq!(
+            next,
+            case.arrivals.len(),
+            "{}: arrivals must ascend",
+            case.name
+        );
+        assert_eq!(
+            delivered, case.delivered,
+            "{}: delivered set/time/order",
+            case.name
+        );
         assert_eq!(dropped, case.dropped, "{}: dropped set", case.name);
-        assert!(delivered.windows(2).all(|w| w[0].0 < w[1].0), "{}: reordered", case.name);
-        let mut all: Vec<u32> = delivered.iter().map(|d| d.0).chain(dropped.iter().copied()).collect();
+        assert!(
+            delivered.windows(2).all(|w| w[0].0 < w[1].0),
+            "{}: reordered",
+            case.name
+        );
+        let mut all: Vec<u32> = delivered
+            .iter()
+            .map(|d| d.0)
+            .chain(dropped.iter().copied())
+            .collect();
         all.sort_unstable();
         let expected: Vec<u32> = (1..=u32::try_from(case.arrivals.len()).unwrap()).collect();
-        assert_eq!(all, expected, "{}: every message delivered xor dropped", case.name);
-        let observed = (queue.pushed(), queue.popped(), queue.dropped_queue_full(), queue.depth());
+        assert_eq!(
+            all, expected,
+            "{}: every message delivered xor dropped",
+            case.name
+        );
+        let observed = (
+            queue.pushed(),
+            queue.popped(),
+            queue.dropped_queue_full(),
+            queue.depth(),
+        );
         let counted = (
             u64::try_from(case.arrivals.len()).unwrap(),
             u64::try_from(delivered.len()).unwrap(),
@@ -245,15 +300,26 @@ async fn unbounded_ceiling_drops_oldest_and_warns_once() {
     assert_eq!(queue.front(), Some(&5));
     assert_eq!((queue.dropped_queue_full(), queue.depth()), (5, 1_000_000));
     let growing = capture.lines("unbounded queue growing");
-    assert_eq!(growing.len(), UNBOUNDED_WARN_THRESHOLDS.len(), "{growing:#?}");
+    assert_eq!(
+        growing.len(),
+        UNBOUNDED_WARN_THRESHOLDS.len(),
+        "{growing:#?}"
+    );
     for (line, threshold) in growing.iter().zip(UNBOUNDED_WARN_THRESHOLDS) {
-        assert!(line.contains(" WARN ") && line.contains(&format!("threshold={threshold}")), "{line}");
+        assert!(
+            line.contains(" WARN ") && line.contains(&format!("threshold={threshold}")),
+            "{line}"
+        );
         assert!(line.contains("broker=hub dir=out"), "{line}");
     }
     let ceiling = capture.lines("safety ceiling");
     assert_eq!(ceiling.len(), 1, "one line, not one per push: {ceiling:#?}");
     assert!(ceiling[0].contains("ERROR") && ceiling[0].contains("broker=hub dir=out"));
-    assert!(ceiling[0].contains("dropped=1 total_dropped=1"), "{}", ceiling[0]);
+    assert!(
+        ceiling[0].contains("dropped=1 total_dropped=1"),
+        "{}",
+        ceiling[0]
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -270,7 +336,11 @@ async fn shedding_is_loud_and_rate_limited() {
     assert_eq!(queue.pop(), Some(5));
     assert!(!queue.is_shedding());
     queue.push(7);
-    assert_eq!(queue.push(8), Some(6), "a second episode inside the quiet interval");
+    assert_eq!(
+        queue.push(8),
+        Some(6),
+        "a second episode inside the quiet interval"
+    );
     assert_eq!(queue.pop(), Some(7));
     advance(Duration::from_secs(10)).await;
     queue.push(9);
@@ -281,10 +351,19 @@ async fn shedding_is_loud_and_rate_limited() {
 
     let lines = capture.lines("mqttxchange::rate::queue");
     let expected = [
-        ("queue full; shedding", "dropped=1 total_dropped=1 suppressed_episodes=0"),
+        (
+            "queue full; shedding",
+            "dropped=1 total_dropped=1 suppressed_episodes=0",
+        ),
         ("queue still full", "dropped=3 total_dropped=4"),
-        ("shedding stopped", "depth=1 dropped=0 total_dropped=4 suppressed_episodes=0"),
-        ("queue full; shedding", "dropped=2 total_dropped=6 suppressed_episodes=1"),
+        (
+            "shedding stopped",
+            "depth=1 dropped=0 total_dropped=4 suppressed_episodes=0",
+        ),
+        (
+            "queue full; shedding",
+            "dropped=2 total_dropped=6 suppressed_episodes=1",
+        ),
     ];
     assert_eq!(lines.len(), expected.len(), "{lines:#?}");
     for (line, (message, fields)) in lines.iter().zip(expected) {

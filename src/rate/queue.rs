@@ -218,11 +218,21 @@ impl<T> BoundedQueue<T> {
             self.items.len(),
         );
         match (line, self.unbounded) {
-            (Line::Started, false) => tracing::warn!(%broker, %dir, capacity, dropped, total_dropped = total, suppressed_episodes = suppressed, "queue full; shedding oldest messages, newest kept; raise queue or relax throttle"),
-            (Line::Started, true) => tracing::error!(%broker, %dir, capacity, dropped, total_dropped = total, suppressed_episodes = suppressed, "unbounded queue reached its safety ceiling; shedding oldest messages, newest kept; the destination is not keeping up"),
-            (Line::Still, false) => tracing::warn!(%broker, %dir, capacity, dropped, total_dropped = total, "queue still full; still shedding oldest messages"),
-            (Line::Still, true) => tracing::error!(%broker, %dir, capacity, dropped, total_dropped = total, "unbounded queue still at its safety ceiling; still shedding oldest messages"),
-            (Line::Stopped, _) => tracing::warn!(%broker, %dir, capacity, depth, dropped, total_dropped = total, suppressed_episodes = suppressed, "queue shedding stopped; backlog at or below half capacity"),
+            (Line::Started, false) => {
+                tracing::warn!(%broker, %dir, capacity, dropped, total_dropped = total, suppressed_episodes = suppressed, "queue full; shedding oldest messages, newest kept; raise queue or relax throttle");
+            }
+            (Line::Started, true) => {
+                tracing::error!(%broker, %dir, capacity, dropped, total_dropped = total, suppressed_episodes = suppressed, "unbounded queue reached its safety ceiling; shedding oldest messages, newest kept; the destination is not keeping up");
+            }
+            (Line::Still, false) => {
+                tracing::warn!(%broker, %dir, capacity, dropped, total_dropped = total, "queue still full; still shedding oldest messages");
+            }
+            (Line::Still, true) => {
+                tracing::error!(%broker, %dir, capacity, dropped, total_dropped = total, "unbounded queue still at its safety ceiling; still shedding oldest messages");
+            }
+            (Line::Stopped, _) => {
+                tracing::warn!(%broker, %dir, capacity, depth, dropped, total_dropped = total, suppressed_episodes = suppressed, "queue shedding stopped; backlog at or below half capacity");
+            }
         }
         self.log.last_line = Some(now);
         self.log.drops_since_line = 0;

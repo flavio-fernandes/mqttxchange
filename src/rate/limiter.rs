@@ -82,7 +82,9 @@ impl Limiter {
     pub fn new(label: GateLabel, throttle: Throttle) -> Self {
         let bucket = match throttle {
             Throttle::Unlimited => None,
-            Throttle::Limited { count, window } => Some(Bucket::new(count, window.0, Instant::now())),
+            Throttle::Limited { count, window } => {
+                Some(Bucket::new(count, window.0, Instant::now()))
+            }
         };
         Self {
             label,

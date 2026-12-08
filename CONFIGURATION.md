@@ -220,3 +220,29 @@ pins dependencies and the minimum supported Rust version is 1.88.
 and a generated invalid port, asserting exit codes 0 and 1 respectively.
 `bash scripts/check-plan.sh` prints the example plan with a fixed instance and
 asserts immediate/growing loop rejection and the loud `--allow-loops` bypass.
+
+## Pacing and queue events and counters
+
+The throttle and queue gates (one of each per session direction) do no I/O
+themselves; these are the events and counters they provide for the router.
+
+* `warn` `queue full; shedding oldest messages, newest kept; raise queue or relax throttle`:
+  a queue started evicting. Fields `broker`, `dir`, `capacity`, `dropped` (drops
+  since the previous shedding line), `total_dropped`, `suppressed_episodes`.
+* `warn` `queue still full; still shedding oldest messages`: at most once per 60 s
+  while an episode lasts, with `dropped` since the previous line.
+* `warn` `queue shedding stopped; backlog at or below half capacity`: the episode
+  ended (a pop left the queue at or below half capacity), with `depth`.
+* An `unlimited` queue uses `error` for the started/still lines
+  (`unbounded queue reached its safety ceiling ...`), since its safety ceiling of
+  1,000,000 entries was hit, and warns `unbounded queue growing; the destination is
+  not keeping up` once per depth threshold (10k, 100k, 250k, 500k) with `depth`,
+  `threshold` and `ceiling`.
+* Started lines are at least 10 s apart. An episode that starts and ends inside
+  that interval is not logged; its drops and the episode count (`suppressed_episodes`)
+  are reported by the next line.
+* `trace` `token bucket empty; delaying`, with `broker`, `dir`, `wait_ms`.
+
+Counters, read through accessors: limiter `granted` and `throttled_delayed` (calls
+that waited for a token); queue `pushed`, `popped`, `dropped_queue_full` and
+`depth` (the `current_queue_depth`). All are `u64` and saturate.
