@@ -8,9 +8,9 @@ brokers:
     throttle: 2/1s
     queue: 2
   - name: cloud
-    host: cloud.invalid
+    host: file:cloud.host
     tls: true
     username: ${MQTTX_GOLDEN_USER}
-    password: ${MQTTX_GOLDEN_PW}
+    password: file:cloud.pw
     throttle: 10/6s
     queue: 200
