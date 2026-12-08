@@ -2,7 +2,7 @@
 //! so a TLS rejection can never be reported as a timeout or a network error.
 use rumqttc::{
     TlsError,
-    v5::{ConnectionError, mqttbytes::v5::ConnectReturnCode},
+    v5::{ConnectionError, StateError, mqttbytes::v5::ConnectReturnCode},
 };
 use rustls::{AlertDescription, CertificateError};
 
@@ -62,7 +62,11 @@ pub fn classify(error: &ConnectionError) -> Failure {
         ConnectionError::Tls(_) => Failure::Tls("handshake-failed"),
         // A TLS 1.3 server rejects a client certificate after the client's side
         // of the handshake finished, so the alert arrives on the first read.
-        ConnectionError::Io(error) => inner(error).map_or(
+        // rumqttc reports socket reads (including the CONNACK read) as state errors.
+        ConnectionError::Io(error) | ConnectionError::MqttState(StateError::Io(error)) => inner(
+            error,
+        )
+        .map_or(
             if error.kind() == std::io::ErrorKind::TimedOut {
                 Failure::Timeout
             } else {
@@ -71,6 +75,33 @@ pub fn classify(error: &ConnectionError) -> Failure {
             |error| Failure::Tls(reason(error)),
         ),
         _ => Failure::Network,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn alert(description: AlertDescription) -> std::io::Error {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            rustls::Error::AlertReceived(description),
+        )
+    }
+
+    #[test]
+    fn tls_alert_on_the_connack_read_is_a_tls_failure() {
+        let error = ConnectionError::MqttState(StateError::Io(alert(
+            AlertDescription::CertificateRequired,
+        )));
+        assert_eq!(classify(&error), Failure::Tls("client-certificate-required"));
+        let error = ConnectionError::Io(alert(AlertDescription::UnknownCA));
+        assert_eq!(classify(&error), Failure::Tls("client-certificate-rejected"));
+        let reset = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
+        assert_eq!(
+            classify(&ConnectionError::MqttState(StateError::Io(reset))),
+            Failure::Network
+        );
     }
 }
 
