@@ -10,16 +10,25 @@ pub struct Backoff {
 }
 impl Default for Backoff {
     fn default() -> Self {
-        Self { ceiling_ms: 500, connected: None }
+        Self {
+            ceiling_ms: 500,
+            connected: None,
+        }
     }
 }
 impl Backoff {
     /// Record CONNACK, not merely a TCP connection or an attempted subscription.
-    pub fn connected(&mut self, now: Instant) { self.connected = Some(now); }
+    pub fn connected(&mut self, now: Instant) {
+        self.connected = Some(now);
+    }
     /// Sample uniformly from zero through the current ceiling, then double it.
     /// The injected sampler makes bounds and exact sequences testable.
     pub fn failed(&mut self, now: Instant, sample: impl FnOnce(u64) -> u64) -> Duration {
-        if self.connected.take().is_some_and(|at| now.duration_since(at) >= Duration::from_secs(30)) {
+        if self
+            .connected
+            .take()
+            .is_some_and(|at| now.duration_since(at) >= Duration::from_secs(30))
+        {
             self.ceiling_ms = 500;
         }
         let delay = sample(self.ceiling_ms).min(self.ceiling_ms);
@@ -44,7 +53,10 @@ mod tests {
         }
         backoff.connected(Instant::now());
         tokio::time::advance(Duration::from_secs(29)).await;
-        assert_eq!(backoff.failed(Instant::now(), |cap| cap).as_millis(), 60_000);
+        assert_eq!(
+            backoff.failed(Instant::now(), |cap| cap).as_millis(),
+            60_000
+        );
         backoff.connected(Instant::now());
         tokio::time::advance(Duration::from_secs(31)).await;
         assert_eq!(backoff.failed(Instant::now(), |cap| cap).as_millis(), 500);
@@ -53,12 +65,20 @@ mod tests {
         assert_eq!(backoff.failed(Instant::now(), |cap| cap).as_millis(), 500);
         for pick in [0, 1, 250, 500] {
             let mut independent = Backoff::default();
-            assert_eq!(independent.failed(Instant::now(), |_| pick).as_millis(), u128::from(pick));
+            assert_eq!(
+                independent.failed(Instant::now(), |_| pick).as_millis(),
+                u128::from(pick)
+            );
         }
         for _ in 0..1000 {
             let mut independent = Backoff::default();
-            assert!(independent.failed(Instant::now(), |cap| rand::random_range(0..=cap)) <= Duration::from_millis(500));
+            assert!(
+                independent.failed(Instant::now(), |cap| rand::random_range(0..=cap))
+                    <= Duration::from_millis(500)
+            );
         }
-        println!("backoff ceilings ms={expected:?}; 29s=60000; 31s=500; 30s=500; jitter=[0,ceiling]");
+        println!(
+            "backoff ceilings ms={expected:?}; 29s=60000; 31s=500; 30s=500; jitter=[0,ceiling]"
+        );
     }
 }

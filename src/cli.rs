@@ -222,7 +222,10 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
         print!("{}", plan.render());
     }
     if !cli.check && !cli.print_plan {
-        let executor = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|_| CliError::Executor)?;
+        let executor = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| CliError::Executor)?;
         executor.block_on(async {
             let mut runtime = crate::mqtt::runtime::Runtime::new(&snapshot, &instance)?;
             runtime.run().await?;

@@ -1,7 +1,17 @@
 //! Thin session owner; routing policy remains entirely in the C4 router.
-use super::{session::{MqttSession, SessionError}, transport::{Egress, Ingress}};
-use crate::{config::Snapshot, route::router::{Router, RouterError}};
-use std::{future::{Future, poll_fn}, task::{Context, Poll}, time::Duration};
+use super::{
+    session::{MqttSession, SessionError},
+    transport::{Egress, Ingress},
+};
+use crate::{
+    config::Snapshot,
+    route::router::{Router, RouterError},
+};
+use std::{
+    future::{Future, poll_fn},
+    task::{Context, Poll},
+    time::Duration,
+};
 
 /// Local setup errors; network failures never escape the running service.
 #[derive(Debug, thiserror::Error)]
@@ -25,12 +35,23 @@ impl Runtime {
     /// Invalid plan or local TLS configuration.
     pub fn new(snapshot: &Snapshot, instance: &str) -> Result<Self, RuntimeError> {
         let router = Router::new(snapshot, instance, None)?;
-        let sessions = router.plan().sessions.iter().map(|s| MqttSession::new(&snapshot.brokers[s.broker_index], s)).collect::<Result<_, _>>()?;
-        Ok(Self { router, sessions, next_id: 0 })
+        let sessions = router
+            .plan()
+            .sessions
+            .iter()
+            .map(|s| MqttSession::new(&snapshot.brokers[s.broker_index], s))
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            router,
+            sessions,
+            next_id: 0,
+        })
     }
     /// Counters from the single routing registry.
     #[must_use]
-    pub fn router(&self) -> &Router { &self.router }
+    pub fn router(&self) -> &Router {
+        &self.router
+    }
     /// Bounded network and router work, with token deadline for the owner.
     /// # Errors
     /// Internal plan/transport mismatch (not broker availability).
@@ -38,18 +59,27 @@ impl Runtime {
         for (index, session) in self.sessions.iter_mut().enumerate() {
             for _ in 0..64 {
                 let result = session.poll_receive(cx);
-                if session.ready() { self.router.connected(index)?; }
+                if session.ready() {
+                    self.router.connected(index)?;
+                }
                 match result {
                     Poll::Ready(Ok(Some(message))) => {
                         self.router.receive(index, self.next_id, message)?;
                         self.next_id = self.next_id.wrapping_add(1);
                     }
-                    Poll::Ready(Err(_)) => { self.router.disconnected(index, session)?; break; }
+                    Poll::Ready(Err(_)) => {
+                        self.router.disconnected(index, session)?;
+                        break;
+                    }
                     _ => break,
                 }
             }
         }
-        let mut transports: Vec<&mut dyn Egress> = self.sessions.iter_mut().map(|s| s as &mut dyn Egress).collect();
+        let mut transports: Vec<&mut dyn Egress> = self
+            .sessions
+            .iter_mut()
+            .map(|s| s as &mut dyn Egress)
+            .collect();
         Ok(self.router.drive(&mut transports, cx)?.next_poll)
     }
     /// Drive until cancelled by dropping the future. Signal/drain policy belongs
@@ -63,12 +93,16 @@ impl Runtime {
             match self.poll(cx) {
                 Err(error) => Poll::Ready(Err(error)),
                 Ok(delay) => {
-                    let deadline = tokio::time::Instant::now() + delay.unwrap_or(Duration::from_secs(3600));
-                    if expired || deadline < timer.deadline() { timer.as_mut().reset(deadline); }
+                    let deadline =
+                        tokio::time::Instant::now() + delay.unwrap_or(Duration::from_secs(3600));
+                    if expired || deadline < timer.deadline() {
+                        timer.as_mut().reset(deadline);
+                    }
                     let _ = timer.as_mut().poll(cx);
                     Poll::Pending
                 }
             }
-        }).await
+        })
+        .await
     }
 }
