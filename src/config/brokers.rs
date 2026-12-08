@@ -7,7 +7,7 @@ use super::{
 use serde::Deserialize;
 
 /// One named broker and its per-session policies.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Broker {
     /// Unique, case-sensitive reference name.

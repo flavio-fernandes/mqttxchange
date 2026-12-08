@@ -2,7 +2,7 @@
 use serde::Deserialize;
 
 /// A directed forwarding rule. Identity excludes the payload prefix.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
     /// Source broker name.

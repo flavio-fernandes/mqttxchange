@@ -49,7 +49,7 @@ impl ConfigError {
 }
 
 /// Per-document source information, suitable for check output without secret values.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Provenance {
     /// Configuration path.
     pub file: PathBuf,
@@ -58,7 +58,7 @@ pub struct Provenance {
 }
 
 /// Immutable configuration ready for a later runtime/session planning layer.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Snapshot {
     /// Named brokers in declaration order.
     pub brokers: Vec<Broker>,

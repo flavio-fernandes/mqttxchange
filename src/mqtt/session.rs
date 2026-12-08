@@ -53,6 +53,11 @@ pub struct Bookkeeping {
 /// it drives ACKs, keepalive, reconnect timers and subscription readiness.
 /// Dropping this value cancels its socket and every outstanding operation.
 pub struct MqttSession {
+    closing: bool,
+    closed: bool,
+    disconnect_sent: bool,
+    desired_filters: Option<Vec<Filter>>,
+    unsubscribe: std::collections::VecDeque<String>,
     options: MqttOptions,
     broker: String,
     session: String,
@@ -91,6 +96,11 @@ impl MqttSession {
             })
             .collect();
         Ok(Self {
+            closing: false,
+            closed: false,
+            disconnect_sent: false,
+            desired_filters: None,
+            unsubscribe: std::collections::VecDeque::new(),
             options,
             broker: broker.name.clone(),
             session: session.client_id.clone(),
@@ -119,6 +129,60 @@ impl MqttSession {
     pub fn bookkeeping(&self) -> Bookkeeping {
         self.stats
     }
+    /// Change subscriptions without replacing the connection. Updates wait for
+    /// an outstanding SUBACK, then remove obsolete filters before subscribing.
+    pub(crate) fn update_filters(&mut self, session: &Session) {
+        let filters: Vec<_> = session.filters.iter().map(|f| {
+            let mut filter = Filter::new(f.as_str(), QoS::ExactlyOnce);
+            filter.preserve_retain = true;
+            filter
+        }).collect();
+        if self.filters.iter().map(|f| &f.path).eq(filters.iter().map(|f| &f.path)) {
+            return;
+        }
+        self.desired_filters = Some(filters);
+        self.wake();
+    }
+    fn reconfigure(&mut self) {
+        if self.client.is_none() {
+            if let Some(filters) = self.desired_filters.take() { self.filters = filters; }
+            self.unsubscribe.clear();
+            return;
+        }
+        if !self.ready { return; }
+        let Some(filters) = &self.desired_filters else { return };
+        let Some(client) = &self.client else { return };
+        if self.unsubscribe.is_empty() {
+            self.unsubscribe = self.filters.iter().filter(|old| !filters.iter().any(|new| new.path == old.path)).map(|f| f.path.clone()).collect();
+        }
+        while let Some(path) = self.unsubscribe.front() {
+            if client.try_unsubscribe(path.clone()).is_err() { return; }
+            self.unsubscribe.pop_front();
+        }
+        if !filters.is_empty() && client.try_subscribe_many(filters.clone()).is_err() { return; }
+        if let Some(filters) = self.desired_filters.take() {
+            self.ready = filters.is_empty();
+            self.filters = filters;
+        }
+    }
+    /// Flush admitted publishes, send MQTT DISCONNECT and wait until it is
+    /// written. The owner bounds this operation; no reconnect occurs here.
+    pub(crate) fn poll_close(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        self.closing = true;
+        if self.client.is_none() { self.closed = true; }
+        if self.closed { return Poll::Ready(()); }
+        let _ = self.poll_receive(cx);
+        if self.closed { return Poll::Ready(()); }
+        if self.stats.admitted == 0 && !self.disconnect_sent {
+            if let Some(client) = &self.client {
+                if client.try_disconnect().is_ok() {
+                    self.disconnect_sent = true;
+                    cx.waker().wake_by_ref();
+                }
+            }
+        }
+        Poll::Pending
+    }
     fn arm(&mut self, mut eventloop: EventLoop) {
         self.next = Some(Box::pin(async move {
             let result = eventloop.poll().await;
@@ -131,6 +195,13 @@ impl MqttSession {
         }
     }
     fn failed(&mut self, kind: &'static str, reason: Option<&'static str>) {
+        if self.closing {
+            self.closed = true;
+            self.next = None;
+            self.client = None;
+            self.ready = false;
+            return;
+        }
         let now = Instant::now();
         if self.failure != Some(kind)
             || self
@@ -166,6 +237,12 @@ impl MqttSession {
     }
     fn event(&mut self, event: Event) -> Result<Option<Message>, &'static str> {
         match event {
+            Event::Outgoing(rumqttc::Outgoing::Disconnect) => {
+                self.closed = true;
+                self.next = None;
+                self.client = None;
+                self.ready = false;
+            }
             Event::Incoming(Packet::ConnAck(_)) => {
                 self.backoff.connected(Instant::now());
                 if self.insecure {
@@ -218,6 +295,8 @@ impl Ingress for MqttSession {
         cx: &mut Context<'_>,
     ) -> Poll<Result<Option<Message>, TransportError>> {
         self.waker = Some(cx.waker().clone());
+        if self.closed { return Poll::Ready(Ok(None)); }
+        self.reconfigure();
         if let Some(retry) = &mut self.retry {
             if retry.as_mut().poll(cx).is_pending() {
                 return Poll::Pending;

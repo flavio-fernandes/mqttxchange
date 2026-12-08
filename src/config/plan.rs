@@ -89,7 +89,7 @@ fn stable_hash(text: &str) -> u64 {
     })
 }
 
-fn rule_identity(rule: &Rule) -> String {
+pub(crate) fn rule_identity(rule: &Rule) -> String {
     let mut identity = String::new();
     for value in [&rule.input, &rule.output, &rule.topic, &rule.topic_prefix] {
         let _ = write!(identity, "{}:{value}", value.len());
