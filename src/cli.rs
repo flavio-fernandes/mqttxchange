@@ -13,6 +13,7 @@ use std::{io::IsTerminal, path::PathBuf, time::Duration};
 /// Validate an MQTT exchange configuration without contacting any broker.
 #[derive(Debug, Parser)]
 #[command(version, about)]
+#[allow(clippy::struct_excessive_bools)] // Independent command-line switches.
 pub struct Cli {
     /// Offline dry run; omit for the validation flags below.
     #[command(subcommand)]
