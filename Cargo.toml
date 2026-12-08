@@ -16,7 +16,10 @@ thiserror = "2"
 zeroize = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-tokio = { version = "1", features = ["rt", "test-util", "time"] }
+tokio = { version = "1", features = ["rt", "test-util", "time", "net", "io-util"] }
+rumqttc = { version = "=0.25.0", default-features = false, features = ["use-native-tls"] }
+native-tls = "0.2"
+rand = "0.9"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["process", "system"] }
