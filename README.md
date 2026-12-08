@@ -65,6 +65,126 @@ brokers:
     password: file:/run/secrets/cloud.pw
 ```
 
+### Supplying secrets
+
+Every scalar field in either YAML file accepts these three forms:
+
+| Form | Example | Meaning |
+|---|---|---|
+| Literal | `host: broker-a.invalid` | Use the value as written; avoid literal credentials. |
+| Environment | `password: ${MQTTX_HUB_PW}` | Look up the whole value; an unset variable is fatal. |
+| File | `password: file:/run/secrets/cloud.pw` | Read the value from a local UTF-8 file. |
+
+The secret file contains **the secret and nothing else**: no quotes, no `key=value`,
+no YAML. Exactly **one trailing newline** (LF or CRLF) is stripped, so
+`printf '%s\n'` and an editor that adds a final newline both work. Other whitespace
+is preserved. References are resolved once, not recursively; `pre${VAR}post` is
+not supported. See the [reference rules and exact diagnostics](CONFIGURATION.md#sources-and-secrets)
+and the [example secret-file layout](examples/secrets/README.md).
+
+Every `file:` target must be a regular file and **not world-writable**. Files used
+for `username` or `password` must additionally be **0600 or 0400**, owned by the
+process's effective user. A violation is **fatal at startup** (and in `--check`);
+the error identifies the YAML field and the offending file. Mode 0644 is not safe
+enough, even if the containing directory is private.
+
+With `/run/secrets` already created and writable by the account that will run
+mqttxchange, and `MQTTX_CLOUD_PW` set in your shell, these **three commands** create
+the file above. In Bash, `read -r -s -p 'Cloud password: ' MQTTX_CLOUD_PW` lets you
+enter it without putting it in shell history; do not enable shell tracing.
+
+```sh
+install -m 600 /dev/null /run/secrets/cloud.pw
+(umask 077; printf '%s\n' "${MQTTX_CLOUD_PW:?set MQTTX_CLOUD_PW first}" > /run/secrets/cloud.pw)
+chmod 600 /run/secrets/cloud.pw && chown "$(id -u):$(id -g)" /run/secrets/cloud.pw
+```
+
+These commands replace an existing file's contents. If provisioning as an
+administrator for a different service account, use that account's UID/GID in
+`chown`, not the administrator's. `/run` is volatile: provision again after reboot.
+
+#### systemd: environment delivery
+
+For `password: ${MQTTX_HUB_PW}`, a system service can read an environment file:
+
+```ini
+[Service]
+User=mqttxchange
+EnvironmentFile=/etc/mqttxchange/mqttxchange.env
+```
+
+That file uses **`MQTTX_HUB_PW=...` assignments**, unlike a raw `.pw` file. Populate
+it privately using systemd's environment-file quoting rules; protect it with
+`chmod 600` and `chown root:root` (the system manager reads it before switching
+users). Do not paste credentials into the unit. A unit that contains credentials
+would also need mode **0600**, but that is not sufficient protection: unit
+properties/environment can be exposed through systemd's management interfaces.
+Prefer `file:` delivery when that exposure is unacceptable. For a user service,
+the environment file must instead be owned/readable by that user's manager.
+
+#### Containers: mounted-file delivery
+
+With a locally built image named `localhost/mqttxchange:local` whose entrypoint is
+`mqttxchange`, and your real config files in the current directory:
+
+```sh
+podman secret create cloud ./cloud.pw
+podman run --rm --user 0:0 \
+  --secret cloud,target=cloud.pw,uid=0,gid=0,mode=0600 \
+  -v "$PWD/brokers.yaml:/config/brokers.yaml:ro,Z" \
+  -v "$PWD/rules.yaml:/config/rules.yaml:ro,Z" \
+  localhost/mqttxchange:local --brokers /config/brokers.yaml --rules /config/rules.yaml --check
+```
+
+The secret lands at **`/run/secrets/cloud.pw`**, matching the YAML above. Set both
+`--user` and the secret's `uid`/`gid` to the image's service UID/GID when running
+non-root. Set `mode=0600` explicitly: a default 0444 mount fails the credential
+check. This file mount does **not** supply `${MQTTX_HUB_PW}`; supply that variable
+separately, or change that broker to its own `file:` secret. The image is a local
+build prerequisite, not an already-published release.
+
+#### Offline proof: values stay private
+
+This minimal input demonstrates all three source labels. `file:cloud.pw` is relative
+to the **process working directory**, not the YAML file's directory:
+
+```yaml
+brokers:
+  - name: cloud
+    host: broker-a.invalid
+    username: ${MQTTX_HUB_USER}
+    password: file:cloud.pw
+```
+
+With `rules.yaml` containing `rules: []`, `MQTTX_HUB_USER` set and `cloud.pw`
+created with the three commands above (substitute `cloud.pw` for the absolute
+path), the transcript is:
+
+```text
+$ mqttxchange --brokers brokers.yaml --rules rules.yaml --check --log-level off
+config OK: 1 brokers, 0 rules
+brokers.yaml:2:3: brokers: literal
+brokers.yaml:2:9: brokers[0]: literal
+brokers.yaml:3:11: brokers[0].host: literal
+brokers.yaml:2:11: brokers[0].name: literal
+brokers.yaml:5:15: brokers[0].password: file:cloud.pw
+brokers.yaml:4:15: brokers[0].username: env:MQTTX_HUB_USER
+rules.yaml:1:8: rules: literal
+exit=0
+$ chmod 644 cloud.pw
+$ mqttxchange --brokers brokers.yaml --rules rules.yaml --check --log-level off
+error: brokers.yaml:5:15: brokers[0].password: credential file: requires mode 0600 or 0400 and ownership by the running user (source: file:cloud.pw)
+exit=1
+```
+
+`exit=` records the shell exit status. No username or password value appears;
+`--log-level off` only removes lifecycle logs, not validation errors or provenance.
+Restore `chmod 600 cloud.pw` and ownership by the running user to fix this error.
+[`scripts/check-secrets.sh`](scripts/check-secrets.sh) generates disposable values,
+asserts both statuses and checks that neither credential appears in the output.
+
+### Routing rules
+
 `rules.yaml` says *what*:
 
 ```yaml
