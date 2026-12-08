@@ -44,8 +44,27 @@ impl Failure {
 }
 
 /// Classify a rumqttc error without formatting it (raw errors are never logged).
+/// `tls` says whether the connection was configured for TLS.
 #[must_use]
-pub fn classify(error: &ConnectionError) -> Failure {
+pub fn classify(error: &ConnectionError, tls: bool) -> Failure {
+    let failure = classify_error(error);
+    // TCP connect failures are `ConnectionError::Io`, and the TLS handshake fails as
+    // `Tls`; a `MqttState` error means both succeeded and the peer then dropped us
+    // before CONNACK. A TLS server rejecting the client certificate does exactly
+    // that, and its alert is often lost to the TCP reset that follows, so over TLS
+    // this is reported as a TLS failure rather than as an unreachable broker.
+    let dropped = matches!(
+        error,
+        ConnectionError::MqttState(StateError::Io(_) | StateError::ConnectionAborted)
+    );
+    if tls && dropped && failure == Failure::Network {
+        Failure::Tls("closed-after-handshake")
+    } else {
+        failure
+    }
+}
+
+fn classify_error(error: &ConnectionError) -> Failure {
     match error {
         ConnectionError::ConnectionRefused(
             ConnectReturnCode::BadUserNamePassword
@@ -126,17 +145,24 @@ mod tests {
             AlertDescription::CertificateRequired,
         )));
         assert_eq!(
-            classify(&error),
+            classify(&error, true),
             Failure::Tls("client-certificate-required")
         );
         let error = ConnectionError::Io(alert(AlertDescription::UnknownCA));
         assert_eq!(
-            classify(&error),
+            classify(&error, false),
             Failure::Tls("client-certificate-rejected")
         );
-        let reset = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
+        let reset = || std::io::Error::from(std::io::ErrorKind::ConnectionReset);
+        let dropped = ConnectionError::MqttState(StateError::Io(reset()));
+        assert_eq!(classify(&dropped, false), Failure::Network);
         assert_eq!(
-            classify(&ConnectionError::MqttState(StateError::Io(reset))),
+            classify(&dropped, true),
+            Failure::Tls("closed-after-handshake")
+        );
+        // A refused TCP connect is unreachable even when TLS is configured.
+        assert_eq!(
+            classify(&ConnectionError::Io(reset()), true),
             Failure::Network
         );
     }

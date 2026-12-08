@@ -68,6 +68,7 @@ pub struct MqttSession {
     last_log: Option<Instant>,
     suppressed: u64,
     insecure: bool,
+    tls: bool,
 }
 impl MqttSession {
     /// Construct without opening a socket. Unreachable brokers do not fail startup.
@@ -105,6 +106,7 @@ impl MqttSession {
             last_log: None,
             suppressed: 0,
             insecure: insecure(broker),
+            tls: broker.tls.is_some(),
         })
     }
     /// True only after the whole filter union has been acknowledged at `QoS` 2.
@@ -240,7 +242,7 @@ impl Ingress for MqttSession {
             let result = match result {
                 Ok(event) => self.event(event).map_err(|kind| (kind, None)),
                 Err(error) => {
-                    let failure = classify(&error);
+                    let failure = classify(&error, self.tls);
                     Err((failure.label(), failure.reason()))
                 }
             };

@@ -217,4 +217,7 @@ for sessions and `--probe`: auth-failure, refused, tls-failure (with a stable
 timeout, unreachable. It inspects the rustls error inside rumqttc's I/O errors,
 because a TLS 1.3 server rejects a client certificate only after the client's
 side of the handshake is done, so that alert arrives on the CONNACK read.
-Raw library errors are still never formatted.
+Because that alert is often lost to the TCP reset that follows it, a TLS
+connection that is established and then dropped before CONNACK is reported as
+`tls-failure reason=closed-after-handshake`; a refused TCP connect stays
+`unreachable`. Raw library errors are still never formatted.

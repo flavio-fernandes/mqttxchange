@@ -50,6 +50,7 @@ pub async fn probe(snapshot: &Snapshot, timeout: Duration) -> Result<Vec<Report>
         let client_id = format!("mqttxprobe-{}-{index}", std::process::id());
         let options = connect_options(broker, &client_id, &endpoint)?;
         let insecure = super::session::insecure(broker);
+        let tls = broker.tls.is_some();
         let name = broker.name.clone();
         let endpoint = format!("{}:{}", endpoint.0, endpoint.1);
         tasks.push(tokio::spawn(async move {
@@ -66,7 +67,7 @@ pub async fn probe(snapshot: &Snapshot, timeout: Duration) -> Result<Vec<Report>
                             };
                         }
                         Ok(_) => {}
-                        Err(error) => return Err(classify(&error)),
+                        Err(error) => return Err(classify(&error, tls)),
                     }
                 }
             })
