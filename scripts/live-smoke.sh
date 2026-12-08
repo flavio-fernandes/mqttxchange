@@ -4,7 +4,7 @@ set -euo pipefail
 run() {
     local name=$1
     shift
-    for test_binary in target/debug/deps/"$name"-*; do
+    for test_binary in target/debug/deps/"$name"-* target/debug/build/mqttxchange/*/out/"$name"-*; do
         if [[ -x "$test_binary" && "$test_binary" != *.d ]]; then
             MQTTX_REQUIRE_LIVE=1 "$test_binary" "$@" --nocapture --test-threads 1
             return
