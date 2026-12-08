@@ -63,45 +63,17 @@ pub fn classify(error: &ConnectionError) -> Failure {
         // A TLS 1.3 server rejects a client certificate after the client's side
         // of the handshake finished, so the alert arrives on the first read.
         // rumqttc reports socket reads (including the CONNACK read) as state errors.
-        ConnectionError::Io(error) | ConnectionError::MqttState(StateError::Io(error)) => inner(
-            error,
-        )
-        .map_or(
-            if error.kind() == std::io::ErrorKind::TimedOut {
-                Failure::Timeout
-            } else {
-                Failure::Network
-            },
-            |error| Failure::Tls(reason(error)),
-        ),
+        ConnectionError::Io(error) | ConnectionError::MqttState(StateError::Io(error)) => {
+            inner(error).map_or(
+                if error.kind() == std::io::ErrorKind::TimedOut {
+                    Failure::Timeout
+                } else {
+                    Failure::Network
+                },
+                |error| Failure::Tls(reason(error)),
+            )
+        }
         _ => Failure::Network,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn alert(description: AlertDescription) -> std::io::Error {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            rustls::Error::AlertReceived(description),
-        )
-    }
-
-    #[test]
-    fn tls_alert_on_the_connack_read_is_a_tls_failure() {
-        let error = ConnectionError::MqttState(StateError::Io(alert(
-            AlertDescription::CertificateRequired,
-        )));
-        assert_eq!(classify(&error), Failure::Tls("client-certificate-required"));
-        let error = ConnectionError::Io(alert(AlertDescription::UnknownCA));
-        assert_eq!(classify(&error), Failure::Tls("client-certificate-rejected"));
-        let reset = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
-        assert_eq!(
-            classify(&ConnectionError::MqttState(StateError::Io(reset))),
-            Failure::Network
-        );
     }
 }
 
@@ -134,5 +106,38 @@ fn reason(error: &rustls::Error) -> &'static str {
         Error::InvalidMessage(_) | Error::InappropriateMessage { .. } => "peer-not-speaking-tls",
         Error::PeerIncompatible(_) => "peer-incompatible",
         _ => "handshake-failed",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn alert(description: AlertDescription) -> std::io::Error {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            rustls::Error::AlertReceived(description),
+        )
+    }
+
+    #[test]
+    fn tls_alert_on_the_connack_read_is_a_tls_failure() {
+        let error = ConnectionError::MqttState(StateError::Io(alert(
+            AlertDescription::CertificateRequired,
+        )));
+        assert_eq!(
+            classify(&error),
+            Failure::Tls("client-certificate-required")
+        );
+        let error = ConnectionError::Io(alert(AlertDescription::UnknownCA));
+        assert_eq!(
+            classify(&error),
+            Failure::Tls("client-certificate-rejected")
+        );
+        let reset = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
+        assert_eq!(
+            classify(&ConnectionError::MqttState(StateError::Io(reset))),
+            Failure::Network
+        );
     }
 }

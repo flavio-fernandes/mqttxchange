@@ -11,7 +11,14 @@ mqttxchange --brokers examples/brokers.example.yaml --rules examples/rules.examp
 exits 0. Errors go to stderr and exit 1. `--version` reports the package version.
 `--log-level error|warn|info|debug|trace|off` controls diagnostics; when omitted,
 `RUST_LOG` supplies the filter (default `info`). `--print-plan` prints sessions and
-rule bindings and exits offline; it can be combined with `--check`. Omitting both
+rule bindings and exits offline; it can be combined with `--check`. `--probe` loads
+the same files, then connects once to every broker (concurrently, 10 s each) and
+prints one line per broker, e.g.
+`probe broker=edge endpoint=broker-a.invalid:8883 result=tls-failure reason=certificate-unknown-issuer latency_ms=4`.
+`result` is `success`, `auth-failure`, `tls-failure`, `timeout`, `unreachable`
+(DNS, refused or reset) or `refused` (any other CONNACK refusal); a summary line
+follows. It exits 1 unless every broker accepted the connection and never
+prints a credential. It answers "is my password right?", which `--check` cannot. Omitting both
 reports that the network runtime is not implemented. A check also prints the
 resolved session count as `sessions: N` after its provenance report.
 
@@ -44,8 +51,8 @@ Broker fields:
 
 TLS options: `ca_file`, `client_cert`, `client_key` are optional readable regular
 file paths; client cert and key must be paired. `insecure_skip_verify` defaults to
-false; true warns loudly and conflicts with `ca_file`. Checks do not parse PEM or
-establish TLS connections yet. Explicit `tls: false` is not supported: omit TLS.
+false; true warns loudly and conflicts with `ca_file`. `--check` does not parse PEM
+or connect; `--probe` does both. Explicit `tls: false` is not supported: omit TLS.
 
 Durations require a positive decimal number (up to nine fractional digits,
 representable at nanosecond precision), optional space, and one of these
