@@ -1,9 +1,9 @@
 //! Nonblocking transport boundary. Pending publishes MUST NOT take ownership or
 //! transmit: the queued head can be evicted before the next poll. Once accepted,
-//! QoS acknowledgement bookkeeping belongs to the transport, not the router.
+//! `QoS` acknowledgement bookkeeping belongs to the transport, not the router.
 use std::task::{Context, Poll};
 
-/// MQTT publish QoS, preserved across every routing hop.
+/// MQTT publish `QoS`, preserved across every routing hop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Qos {
     /// At most once.
@@ -21,7 +21,7 @@ pub struct Message {
     pub topic: String,
     /// Arbitrary binary payload, including a zero-length retained delete.
     pub payload: Vec<u8>,
-    /// Original publisher's delivered QoS.
+    /// Original publisher's delivered `QoS`.
     pub qos: Qos,
     /// Original retain flag.
     pub retain: bool,
@@ -52,7 +52,10 @@ pub enum TransportError {
 /// Receive without waiting on a destination. Register the waker on Pending.
 pub trait Ingress {
     /// Receive one publish, EOF, or a sanitized error.
-    fn poll_receive(&mut self, cx: &mut Context<'_>) -> Poll<Result<Option<Message>, TransportError>>;
+    fn poll_receive(
+        &mut self,
+        cx: &mut Context<'_>,
+    ) -> Poll<Result<Option<Message>, TransportError>>;
 }
 
 /// Nonblocking publish admission, with an explicit clean-session reset seam.
@@ -60,7 +63,11 @@ pub trait Egress {
     /// Ready(Ok) means accepted exactly once, in call order, not acknowledged by
     /// the broker. Pending MUST have no publish side effects and register a waker.
     /// An error MUST mean not accepted. Full in-flight windows return Pending.
-    fn poll_publish(&mut self, cx: &mut Context<'_>, message: &Message) -> Poll<Result<(), TransportError>>;
+    fn poll_publish(
+        &mut self,
+        cx: &mut Context<'_>,
+        message: &Message,
+    ) -> Poll<Result<(), TransportError>>;
 
     /// Cancel all old connection work and release every packet id/in-flight slot.
     /// Called on disconnect, before any subsequent reconnect or queue drain.
