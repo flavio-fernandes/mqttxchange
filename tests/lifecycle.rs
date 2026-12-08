@@ -91,6 +91,15 @@ impl Peer {
     fn disconnects(&self) -> usize {
         self.observed.lock().unwrap().disconnects
     }
+    async fn wait_disconnect(&self) {
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while self.disconnects() == 0 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
     fn topics(&self) -> Vec<String> {
         self.observed.lock().unwrap().topics.clone()
     }
@@ -237,6 +246,7 @@ async fn changed_endpoint_and_credentials_close_old_connection_and_reopen() {
         .await
         .unwrap();
     drive(&mut runtime).await;
+    b.wait_disconnect().await;
     assert_eq!(b.disconnects(), 1);
     assert_eq!(replacement.connections(), 1);
     assert_eq!(runtime.router().queued().len(), 4);
@@ -265,6 +275,7 @@ async fn removed_drains_bounded_and_added_session_starts_without_connecting_at_p
         .reload(Arc::new(next), Duration::from_millis(20))
         .await
         .unwrap();
+    b.wait_disconnect().await;
     assert_eq!(b.disconnects(), 1);
     assert_eq!(
         runtime.router().stats().retired_sessions["destination/shared"].dropped_drain_timeout,
@@ -343,6 +354,7 @@ async fn shutdown_honours_throttle_counts_remainder_and_clean_disconnect() {
         4
     );
     assert_eq!(b.topics(), ["test/0"]);
+    b.wait_disconnect().await;
     assert_eq!(b.disconnects(), 1);
     assert_eq!(runtime.router().stats().rules[0].forwarded, 1);
     assert_eq!(runtime.router().stats().rules[0].dropped_drain_timeout, 4);
@@ -363,6 +375,89 @@ async fn zero_live_counters_preserves_gauges_queues_and_connections() {
     assert_eq!(runtime.router().queued(), queued);
     drive(&mut runtime).await;
     assert_eq!((b.connections(), b.disconnects()), (1, 0));
+}
+
+#[tokio::test]
+async fn removed_session_drain_does_not_consume_surviving_ingress() {
+    let (a, b, _files, mut runtime) = setup().await;
+    let c = Peer::new().await;
+    let mut next = (**runtime.snapshot()).clone();
+    next.brokers[1].name = "other".to_owned();
+    next.brokers[1].port = Some(c.port);
+    next.brokers[1].throttle = Throttle::Unlimited;
+    next.rules[0].output = "other".to_owned();
+    a.send.send(1).unwrap();
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    runtime
+        .reload(Arc::new(next), Duration::from_millis(100))
+        .await
+        .unwrap();
+    drive(&mut runtime).await;
+    assert_eq!(c.topics(), ["test/0"]);
+    assert_eq!((a.connections(), a.disconnects()), (1, 0));
+    b.wait_disconnect().await;
+    assert_eq!(b.disconnects(), 1);
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn process_notifies_ready_with_down_brokers_watchdog_and_sigint_exit_zero() {
+    use std::process::{Command, Stdio};
+    let unavailable = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = unavailable.local_addr().unwrap().port();
+    let files = Files::new(port, port);
+    let path = files.temp.path().join("notify.sock");
+    let receiver = tokio::net::UnixDatagram::bind(&path).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mqttxchange"))
+        .arg("--brokers")
+        .arg(files.brokers())
+        .arg("--rules")
+        .arg(files.rules())
+        .args(["--drain-timeout", "1ms"])
+        .env("NOTIFY_SOCKET", &path)
+        .env("WATCHDOG_USEC", "200000")
+        .env_remove("WATCHDOG_PID")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut seen = Vec::new();
+    let mut ticks = Vec::new();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let mut bytes = [0; 256];
+            let n = receiver.recv(&mut bytes).await.unwrap();
+            let message = String::from_utf8(bytes[..n].to_vec()).unwrap();
+            if message == "WATCHDOG=1" {
+                ticks.push(tokio::time::Instant::now());
+            }
+            seen.push(message);
+            if ticks.len() == 2 {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(seen.iter().any(|s| s == "READY=1"));
+    assert!(seen.iter().any(|s| s == "STATUS=0/2 brokers connected"));
+    assert!(ticks[1].duration_since(ticks[0]) >= Duration::from_millis(70));
+    assert!(Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap()
+        .success());
+    let status = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(status.code(), Some(0));
 }
 
 #[cfg(unix)]
@@ -422,6 +517,7 @@ async fn process_signals_dump_reset_bad_reload_paced_drain_and_exit_zero() {
     .unwrap();
     assert_eq!(status.code(), Some(0));
     assert_eq!(b.topics(), ["test/0"]);
+    b.wait_disconnect().await;
     assert_eq!(b.disconnects(), 1);
     let output = std::fs::read_to_string(log).unwrap();
     assert!(output.contains("rule counters"), "{output}");
