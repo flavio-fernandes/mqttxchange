@@ -6,7 +6,26 @@ an offline check. `config` owns snapshots and positioned diagnostics; `brokers`,
 pure grammars; `secret` provides zeroizing, non-serializable credential ownership;
 `resolve` resolves scalar indirection before deserialization and preserves source
 coordinates; `validate` enforces schema types and semantic constraints. There is
-no MQTT runtime, routing, topic matching or graph-cycle search in this phase.
+no MQTT runtime or message forwarding in this phase. `route::filter::TopicFilter`
+validates syntax, and `route::matcher::matches` is the router's matching seam: a
+future indexed matcher need not change MQTT semantics. Filter intersection and
+literal-prefix preimages share one exact language representation, including the
+root-dollar exclusion and empty topic levels.
+
+`config::plan::Plan` resolves sessions and router-ready rule bindings from an
+immutable snapshot and an explicit instance string. Session broker indices refer
+back to that same snapshot for TLS/credentials; the plan itself has no secrets.
+Rebuild a plan with each snapshot, never reuse its indices with another snapshot.
+Use session keys/client ids, not vector indices, for reload reconciliation.
+
+`config::loopcheck` performs an iterative, budgeted endpoint DFS. Along each
+elementary cycle it intersects every filter's preimage under preceding prefixes,
+so pairwise overlap cannot falsely imply a global witness. For growing cycles,
+all filters must end in `#`; repeated prefixes are checked until their leading
+levels stabilize beyond every filter's fixed depth. This distinguishes infinite
+growth from a topic that merely returns once. All symbolic work is charged to
+the budget. Composite walks alternating different cycles may be missed, as
+permitted by the best-effort contract; budget exhaustion warns rather than rejects.
 
 ## YAML choice
 

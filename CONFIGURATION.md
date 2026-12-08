@@ -10,8 +10,10 @@ mqttxchange --brokers examples/brokers.example.yaml --rules examples/rules.examp
 `config OK: N brokers, M rules`, warnings, and positioned field provenance, then
 exits 0. Errors go to stderr and exit 1. `--version` reports the package version.
 `--log-level error|warn|info|debug|trace|off` controls diagnostics; when omitted,
-`RUST_LOG` supplies the filter (default `info`). No additional runtime flags exist
-yet; omitting `--check` reports that the runtime is not implemented.
+`RUST_LOG` supplies the filter (default `info`). `--print-plan` prints sessions and
+rule bindings and exits offline; it can be combined with `--check`. Omitting both
+reports that the network runtime is not implemented. A check also prints the
+resolved session count as `sessions: N` after its provenance report.
 
 Each path is selected independently: explicit flag, then `MQTTXCHANGE_BROKERS` or
 `MQTTXCHANGE_RULES`, then `./brokers.yaml` or `./rules.yaml`, then the corresponding
@@ -67,9 +69,48 @@ level. `?` is literal, never an alias for `+`.
 
 Unknown broker references suggest the nearest existing name. Duplicate
 `(in,out,topic,topic_prefix)` rules are errors even if payload prefixes differ.
-Immediate self-loops compare normalized host and effective port, not broker names;
-a nonempty topic prefix is required to allow the same endpoint. Multi-hop cycle
-analysis is not implemented in this phase.
+Immediate self-loops compare normalized host and effective port, not broker names.
+Without a topic prefix they are prohibited. Multi-hop cycles are rejected only
+when a common topic can continue matching after every hop's topic prefix, including
+on repeated circuits. A cycle that returns once but then stops matching is allowed.
+An indefinitely growing cycle containing a bare `#` filter has its own
+`growing # cycle` diagnostic. Root wildcards never match `$` topics, including in
+cycle analysis; `?` remains literal. Empty topic levels are significant.
+
+`--allow-loops` disables every loop check, including immediate self-loops, and
+emits `LOOP PROTECTION DISABLED` at WARN. It does not bypass syntax validation.
+Use it deliberately: retained loops can create message storms, and prefixed
+cycles can grow topics without bound. Analysis stops after 128 endpoint nodes or
+100,000 work units (input bytes, edge visits and symbolic work); it emits
+`loop check incomplete` and permits startup. Elementary cycles are checked; loops
+requiring alternation between distinct cycles can be missed. A successful check
+is not a guarantee that the graph is safe. No runtime loop counter exists yet.
+
+## Resolved sessions
+
+`unique: false` creates one session per broker entry, even if unused. All in/out
+references share it. `unique: true` creates a separate session for each rule's in
+reference and each out reference (including two for an in/out self-reference);
+an unused unique broker creates none. Names that alias one endpoint retain
+separate sessions. Subscriptions are the sorted union of the input rules' filters;
+the transport will subscribe at QoS 2. Each direction has its own throttle/queue.
+
+`--print-plan` shows every session's broker, endpoint, client id, filters,
+subscribe/publish rule indices and both-direction policies, plus rule bindings.
+Throttle windows render in exact nanoseconds. No credentials or payloads appear.
+Sessions sort by stable identity; rule indices retain configuration order.
+
+Client ids start as `mqttxchange-<instance>-<broker>-<nn>`. The instance comes from
+`--client-id-prefix`, then `MQTTXCHANGE_INSTANCE`, then the OS hostname. Empty
+instances and control characters are errors. Shared sessions use `01`; unique
+references use a stable decimal FNV-1a identifier of the rule identity and direction,
+not a position-dependent ordinal. Identity includes in/out names, filter and topic
+prefix, but not payload prefix. Reordering or inserting unrelated rules does not
+change existing client ids. If the raw id exceeds 23 bytes or is non-ASCII, keep
+the six-character `mqttxc` stem and append `-` plus a stable 16-hex-digit FNV-1a
+hash. Collisions within one plan are rejected. Every client id is logged at INFO.
+Two instances with the same instance name can kick each other off indefinitely:
+set distinct instance names rather than diagnosing this as network trouble.
 
 ## Sources and secrets
 
@@ -158,17 +199,24 @@ and disabled TLS verification. Every diagnostic carries file:line:column.
 * `warn`: `configuration warning; startup permitted`, with a positioned diagnostic.
 * Errors: the CLI prints a single `error:` diagnostic and exits 1.
 
-Structured tracing events carry `broker`, `session`, `rule`, `topic`, `bytes`, and
-`dir` (empty when not applicable to a configuration event). There are no message
+* `info`: `session planned; client id must be unique across instances`, with
+  `broker`, `session` (client id), `host` and `port`.
+* `warn`: configuration warning diagnostics include `loop check incomplete` and
+  `LOOP PROTECTION DISABLED` when applicable.
+
+Structured tracing events include only applicable fields. There are no message
 payloads or credential values at any logging level. A check emits lifecycle events
 once and terminates, so no repeat suppression or runtime counters are needed yet.
 
 ## Contributor verification
 
-Run `scripts/ci-local.sh all`: formatting, strict Clippy, locked tests, then the
-explicit `e2e: no tests yet` placeholder. Individual `lint`, `test`, and `e2e`
+Run `scripts/ci-local.sh all`: formatting, strict Clippy, locked tests, the executable
+secret-documentation proof, then the explicit `e2e: no tests yet` placeholder.
+Individual `lint`, `test`, `secrets`, and `e2e`
 modes are also available. Every mode ends with a PASS/FAIL line. `Cargo.lock`
 pins dependencies and the minimum supported Rust version is 1.88.
 
 `scripts/check-examples.sh` demonstrates the same CLI with the committed examples
 and a generated invalid port, asserting exit codes 0 and 1 respectively.
+`bash scripts/check-plan.sh` prints the example plan with a fixed instance and
+asserts immediate/growing loop rejection and the loud `--allow-loops` bypass.

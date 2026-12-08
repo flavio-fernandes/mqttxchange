@@ -16,6 +16,15 @@ pub struct Cli {
     /// Validate both files, print provenance and exit without networking.
     #[arg(long)]
     pub check: bool,
+    /// Print resolved sessions and rule bindings without contacting brokers.
+    #[arg(long)]
+    pub print_plan: bool,
+    /// Disable loop protection (dangerous, including for retained messages).
+    #[arg(long)]
+    pub allow_loops: bool,
+    /// Instance component of client ids; overrides `MQTTXCHANGE_INSTANCE` and hostname.
+    #[arg(long)]
+    pub client_id_prefix: Option<String>,
     /// Logging threshold; `RUST_LOG` applies when this is omitted.
     #[arg(long, value_parser = ["error", "warn", "info", "debug", "trace", "off"])]
     pub log_level: Option<String>,
@@ -36,6 +45,12 @@ pub enum CliError {
     /// Invalid filter or already initialized logging.
     #[error("cannot initialize logging; expected a valid RUST_LOG filter")]
     Logging,
+    /// A session plan could not be constructed.
+    #[error(transparent)]
+    Plan(#[from] crate::config::plan::PlanError),
+    /// Non-Unix callers must supply an explicit instance if the OS name is unavailable.
+    #[error("cannot determine hostname; set --client-id-prefix or MQTTXCHANGE_INSTANCE")]
+    Hostname,
 }
 
 /// Discover a file with injectable environment and filesystem predicates.
@@ -85,27 +100,57 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
         .without_time()
         .try_init()
         .map_err(|_| CliError::Logging)?;
-    if !cli.check {
+    if !cli.check && !cli.print_plan {
         return Err(CliError::RuntimeUnavailable);
     }
     let env = |name: &str| std::env::var(name).ok();
     let brokers = discover(cli.brokers, "brokers", &env, &|p| p.is_file())?;
     let rules = discover(cli.rules, "rules", &env, &|p| p.is_file())?;
-    let snapshot = Snapshot::load(&brokers, &rules)?;
+    let snapshot = Snapshot::load_with_options(
+        &brokers,
+        &rules,
+        &env,
+        cli.allow_loops,
+        crate::config::loopcheck::Limits::default(),
+    )?;
+    let instance = cli
+        .client_id_prefix
+        .or_else(|| env("MQTTXCHANGE_INSTANCE"))
+        .map_or_else(hostname, Ok)?;
+    let plan = crate::config::plan::Plan::build(&snapshot, &instance)?;
     tracing::info!(
-        broker = "",
-        session = "",
-        rule = "",
-        topic = "",
-        bytes = 0,
-        dir = "",
         brokers = snapshot.brokers.len(),
         rules = snapshot.rules.len(),
+        sessions = plan.sessions.len(),
         "configuration validated; offline check complete"
     );
     for warning in &snapshot.warnings {
-        tracing::warn!(broker = "", session = "", rule = "", topic = "", bytes = 0, dir = "", diagnostic = %warning, "configuration warning; startup permitted");
+        tracing::warn!(diagnostic = %warning, "configuration warning; startup permitted");
     }
-    print!("{}", snapshot.check_report());
+    for session in &plan.sessions {
+        tracing::info!(broker = %session.broker, session = %session.client_id, host = %session.endpoint.0, port = session.endpoint.1, "session planned; client id must be unique across instances");
+    }
+    if cli.check {
+        print!("{}", snapshot.check_report());
+        println!("sessions: {}", plan.sessions.len());
+    }
+    if cli.print_plan {
+        print!("{}", plan.render());
+    }
     Ok(())
+}
+
+#[allow(clippy::unnecessary_wraps)] // The non-Unix branch can fail.
+fn hostname() -> Result<String, CliError> {
+    #[cfg(unix)]
+    {
+        Ok(rustix::system::uname()
+            .nodename()
+            .to_string_lossy()
+            .into_owned())
+    }
+    #[cfg(not(unix))]
+    {
+        std::env::var("COMPUTERNAME").map_err(|_| CliError::Hostname)
+    }
 }

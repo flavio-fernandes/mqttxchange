@@ -1,6 +1,8 @@
 //! Strict offline loading, provenance, diagnostics and validated configuration snapshots.
 pub mod brokers;
 pub mod duration;
+pub mod loopcheck;
+pub mod plan;
 pub mod resolve;
 pub mod rules;
 pub mod secret;
@@ -86,6 +88,20 @@ impl Snapshot {
         rules: &Path,
         env: &impl Fn(&str) -> Option<String>,
     ) -> Result<Self, ConfigError> {
+        Self::load_with_options(brokers, rules, env, false, loopcheck::Limits::default())
+    }
+
+    /// Load with explicit loop policy and work limits, retaining original provenance.
+    ///
+    /// # Errors
+    /// Returns a positioned syntax, resolution, semantic or loop diagnostic.
+    pub fn load_with_options(
+        brokers: &Path,
+        rules: &Path,
+        env: &impl Fn(&str) -> Option<String>,
+        allow_loops: bool,
+        limits: loopcheck::Limits,
+    ) -> Result<Self, ConfigError> {
         let mut b = Document::read(brokers, "brokers", env)?;
         let mut r = Document::read(rules, "rules", env)?;
         validate::schema(&b, true)?;
@@ -94,7 +110,19 @@ impl Snapshot {
         let rule_paths: Vec<_> = (0..r.sequence()?.len()).map(|i| r.item(i)).collect();
         let brokers = b.decode()?;
         let rules = r.decode()?;
-        let warnings = validate::semantics(&brokers, &rules, &b, &r, &broker_paths, &rule_paths)?;
+        let mut warnings =
+            validate::semantics(&brokers, &rules, &b, &r, &broker_paths, &rule_paths)?;
+        let outcome = loopcheck::check(&brokers, &rules, allow_loops, limits).map_err(|error| {
+            r.error(
+                &format!("{}.topic", rule_paths[error.rule()]),
+                error.to_string(),
+            )
+        })?;
+        match outcome {
+            loopcheck::Outcome::Incomplete => warnings.push("loop check incomplete: node or step budget exhausted; startup permitted, review graph manually".to_owned()),
+            loopcheck::Outcome::Bypassed => warnings.push("LOOP PROTECTION DISABLED by --allow-loops; retained storms and unbounded topic growth are possible".to_owned()),
+            loopcheck::Outcome::Complete => {}
+        }
         Ok(Self {
             brokers,
             rules,
