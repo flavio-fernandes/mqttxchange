@@ -59,3 +59,27 @@ checks only, not certificate validation or broker reachability.
 Configuration checks are one-shot, so lifecycle/warning events cannot repeat
 within a check. The runtime counters defined for rules and sessions have no
 applicable events yet and are intentionally not invented here.
+
+## Pacing primitives
+
+`rate` holds the two per-direction pacing gates, without I/O; the router wires
+them. Each session owns one `Limiter` and one `BoundedQueue` per direction,
+labelled with a `GateLabel` (broker entry name and `in`/`out`).
+
+`rate::limiter::Limiter` is a token bucket over `tokio::time::Instant`, so a wall
+clock step cannot grant or withhold tokens. Capacity is `N`, refilled smoothly at
+`N / window` in exact integer nanoseconds: `10/6s` grants 10 at once, then one per
+600 ms, and idling refills to `N` and no further. `try_acquire(now)` never waits;
+`acquire().await` sleeps until a token exists, is cancel safe, and counts one
+`throttled_delayed` per call that waited. `Unlimited` grants everything.
+
+`rate::queue::BoundedQueue` is a keep-newest FIFO ring. `push` never waits: on a
+full queue it evicts and returns the oldest entry (so the caller can attribute the
+drop to its rule) and counts `dropped_queue_full`. This is the invariant behind
+"egress backpressure never propagates to ingress". An `unlimited` queue is bounded
+by `UNBOUNDED_QUEUE_CEILING` (1,000,000 entries) and warns once per rising depth
+threshold (10k, 100k, 250k, 500k; re-armed below half the threshold).
+
+The drain order matters for keep-newest: await the token first, then pop the head.
+Popping first and then waiting would hold one message outside the queue where
+eviction cannot reach it, making the effective capacity `queue + 1`.

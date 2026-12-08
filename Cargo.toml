@@ -16,12 +16,14 @@ thiserror = "2"
 zeroize = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tokio = { version = "1", features = ["time"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["process", "system"] }
 
 [dev-dependencies]
 tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt", "test-util", "time"] }
 
 [lints.clippy]
 unwrap_used = "deny"
