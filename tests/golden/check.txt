@@ -1,0 +1,36 @@
+config OK: 3 brokers, 3 rules
+brokers.golden.yaml:4:3: brokers: literal
+brokers.golden.yaml:4:9: brokers[0]: literal
+brokers.golden.yaml:5:11: brokers[0].host: literal
+brokers.golden.yaml:4:11: brokers[0].name: literal
+brokers.golden.yaml:6:9: brokers[1]: literal
+brokers.golden.yaml:7:11: brokers[1].host: literal
+brokers.golden.yaml:6:11: brokers[1].name: literal
+brokers.golden.yaml:9:12: brokers[1].queue: literal
+brokers.golden.yaml:8:15: brokers[1].throttle: literal
+brokers.golden.yaml:10:9: brokers[2]: literal
+brokers.golden.yaml:11:11: brokers[2].host: file:cloud.host
+brokers.golden.yaml:10:11: brokers[2].name: literal
+brokers.golden.yaml:14:15: brokers[2].password: file:cloud.pw
+brokers.golden.yaml:16:12: brokers[2].queue: literal
+brokers.golden.yaml:15:15: brokers[2].throttle: literal
+brokers.golden.yaml:12:10: brokers[2].tls: literal
+brokers.golden.yaml:13:15: brokers[2].username: env:MQTTX_GOLDEN_USER
+rules.golden.yaml:2:3: rules: literal
+rules.golden.yaml:2:7: rules[0]: literal
+rules.golden.yaml:2:9: rules[0].in: literal
+rules.golden.yaml:3:10: rules[0].out: literal
+rules.golden.yaml:5:13: rules[0].prefix: literal
+rules.golden.yaml:4:12: rules[0].topic: literal
+rules.golden.yaml:6:19: rules[0].topic_prefix: literal
+rules.golden.yaml:7:7: rules[1]: literal
+rules.golden.yaml:7:9: rules[1].in: literal
+rules.golden.yaml:8:10: rules[1].out: literal
+rules.golden.yaml:9:12: rules[1].topic: literal
+rules.golden.yaml:10:7: rules[2]: literal
+rules.golden.yaml:10:9: rules[2].in: literal
+rules.golden.yaml:11:10: rules[2].out: literal
+rules.golden.yaml:13:13: rules[2].prefix: literal
+rules.golden.yaml:12:12: rules[2].topic: literal
+rules.golden.yaml:14:19: rules[2].topic_prefix: literal
+sessions: 3

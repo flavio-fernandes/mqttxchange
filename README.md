@@ -99,6 +99,24 @@ install -m 600 /dev/null /run/secrets/cloud.pw
 chmod 600 /run/secrets/cloud.pw && chown "$(id -u):$(id -g)" /run/secrets/cloud.pw
 ```
 
+For the deliberately non-secret example `MQTTX_CLOUD_PW=example-not-a-real-password`,
+the whole file and its bytes are:
+
+```text
+$ cat /run/secrets/cloud.pw
+example-not-a-real-password
+$ od -An -tx1 /run/secrets/cloud.pw
+ 65 78 61 6d 70 6c 65 2d 6e 6f 74 2d 61 2d 72 65
+ 61 6c 2d 70 61 73 73 77 6f 72 64 0a
+```
+
+The final `0a` is the trailing newline. A file with **no trailing newline** is
+equally valid; only one is stripped. Do not display a real secret this way.
+
+- `"example-not-a-real-password"` is wrong: the quotes become part of the secret.
+- `password=example-not-a-real-password` or YAML `password: example-not-a-real-password`
+  is wrong: the assignment or wrapper becomes part of the secret, not metadata.
+
 These commands replace an existing file's contents. If provisioning as an
 administrator for a different service account, use that account's UID/GID in
 `chown`, not the administrator's. `/run` is volatile: provision again after reboot.

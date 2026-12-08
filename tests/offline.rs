@@ -10,6 +10,8 @@ use mqttxchange::{
     },
 };
 use std::{
+    fs::{self, OpenOptions},
+    io::Write,
     path::{Path, PathBuf},
     process::Command,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -32,17 +34,44 @@ fn generated(tag: &str) -> String {
 /// success and that neither credential appears on stdout or stderr.
 fn run_cli(args: &[&str]) -> String {
     let (user, password) = (generated("u"), generated("p"));
-    let dir = golden_dir();
+    // Each invocation owns its fixtures: no writes to the checkout, no shared
+    // generated files, and no absolute temporary paths in command output.
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["brokers.golden.yaml", "rules.golden.yaml", "sim-input.txt"] {
+        fs::copy(golden_dir().join(name), dir.path().join(name)).unwrap();
+    }
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut credential = options.open(dir.path().join("cloud.pw")).unwrap();
+    writeln!(credential, "{password}").unwrap();
+    fs::write(dir.path().join("cloud.host"), "cloud.invalid\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let metadata = credential.metadata().unwrap();
+        assert_eq!(metadata.mode() & 0o7777, 0o600);
+        assert_eq!(metadata.uid(), rustix::process::geteuid().as_raw());
+        // Non-credentials must not inherit the stricter credential mode check.
+        fs::set_permissions(
+            dir.path().join("cloud.host"),
+            fs::Permissions::from_mode(0o644),
+        )
+        .unwrap();
+    }
     let output = Command::new(env!("CARGO_BIN_EXE_mqttxchange"))
         .arg("--brokers")
-        .arg(dir.join("brokers.golden.yaml"))
+        .arg("brokers.golden.yaml")
         .arg("--rules")
-        .arg(dir.join("rules.golden.yaml"))
+        .arg("rules.golden.yaml")
         .args(args)
-        .current_dir(&dir)
+        .current_dir(dir.path())
         .env_remove("RUST_LOG")
         .env("MQTTX_GOLDEN_USER", &user)
-        .env("MQTTX_GOLDEN_PW", &password)
         .output()
         .unwrap();
     let stdout = String::from_utf8(output.stdout).unwrap();
@@ -72,6 +101,19 @@ fn golden(name: &str, args: &[&str]) -> String {
         "{name}: output differs from the golden file\n--- expected\n{expected}--- actual\n{actual}"
     );
     actual
+}
+
+#[test]
+fn golden_config_covers_all_sources_and_both_file_permission_classes() {
+    let output = golden("check.txt", &["--check", "--log-level", "off"]);
+    for source in [
+        "brokers[0].host: literal",
+        "brokers[2].username: env:MQTTX_GOLDEN_USER",
+        "brokers[2].host: file:cloud.host",
+        "brokers[2].password: file:cloud.pw",
+    ] {
+        assert!(output.contains(source), "missing source: {source}");
+    }
 }
 
 const FANOUT: &[&str] = &[
