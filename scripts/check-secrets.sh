@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Offline documentation proof. Generates disposable values; never prints them.
+set -euo pipefail
+bin=$(realpath "${1:-target/debug/mqttxchange}")
+work=$(mktemp -d)
+trap 'rm -f "$work/cloud.pw" "$work/brokers.yaml" "$work/rules.yaml" "$work/good.out" "$work/bad.out"; rmdir "$work"' EXIT
+cd "$work"
+MQTTX_CLOUD_PW=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+MQTTX_HUB_USER=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+export MQTTX_HUB_USER
+# The README's three commands, with a relative path in this private scratch directory.
+install -m 600 /dev/null cloud.pw
+(umask 077; printf '%s\n' "$MQTTX_CLOUD_PW" > cloud.pw)
+chmod 600 cloud.pw && chown "$(id -u):$(id -g)" cloud.pw
+printf '%s\n' 'brokers:' '  - name: cloud' '    host: broker-a.invalid' '    username: ${MQTTX_HUB_USER}' '    password: file:cloud.pw' > brokers.yaml
+printf '%s\n' 'rules: []' > rules.yaml
+check() { "$bin" --brokers brokers.yaml --rules rules.yaml --check --log-level off; }
+assert_redacted() {
+    if grep -Fq -e "$MQTTX_CLOUD_PW" -e "$MQTTX_HUB_USER" "$1"; then
+        printf 'FAIL: credential appeared in check output (output withheld)\n' >&2
+        exit 1
+    fi
+}
+check > good.out 2>&1
+assert_redacted good.out
+printf '%s\n' '$ mqttxchange --brokers brokers.yaml --rules rules.yaml --check --log-level off'
+cat good.out
+printf 'exit=0\n'
+grep -Fxq 'brokers.yaml:3:11: brokers[0].host: literal' good.out
+grep -Fxq 'brokers.yaml:4:15: brokers[0].username: env:MQTTX_HUB_USER' good.out
+grep -Fxq 'brokers.yaml:5:15: brokers[0].password: file:cloud.pw' good.out
+chmod 644 cloud.pw
+set +e
+check > bad.out 2>&1
+rc=$?
+set -e
+assert_redacted bad.out
+printf '%s\n' '$ chmod 644 cloud.pw' '$ mqttxchange --brokers brokers.yaml --rules rules.yaml --check --log-level off'
+cat bad.out
+printf 'exit=%s\n' "$rc"
+test "$rc" -eq 1
+grep -Fxq 'error: brokers.yaml:5:15: brokers[0].password: credential file: requires mode 0600 or 0400 and ownership by the running user (source: file:cloud.pw)' bad.out
+printf 'check-secrets: PASS (0600 accepted; 0644 rejected; credential values absent)\n'

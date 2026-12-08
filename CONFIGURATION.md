@@ -79,14 +79,73 @@ rejected. Resolution is one-pass: a value containing a second reference remains
 literal. String fields remain strings; numeric/boolean fields are parsed after
 resolution. Resolved errors name the originating variable/file and failed field.
 
-`file:` reads UTF-8 and strips exactly one trailing LF or CRLF. A target must be a
-regular file, never world-writable. Username/password targets must additionally
-have mode 0600 or 0400 and belong to the effective running UID. These checks use
-the opened descriptor; systems without Unix permission support fail closed.
+### File contents and permissions
+
+A `file:` target contains the raw UTF-8 value, **not** a YAML document, quoted
+string or `KEY=value` assignment. Exactly one trailing LF or CRLF is removed;
+no other whitespace is trimmed. An extra newline remains part of the value.
+`printf '%s\n'` and editors adding a single final newline are therefore suitable.
+Relative targets resolve from the process working directory, not the YAML directory.
+
+| Target | Enforced rules |
+|---|---|
+| Every `file:` target | Readable regular UTF-8 file; no world-write bit (`0002`). |
+| `username` / `password` target | All of the above, **exactly 0600 or 0400**, owned by the effective running UID. Group access, executable bits and special mode bits are rejected. |
+
+Permissions and ownership are checked on the opened descriptor. A private parent
+directory does not exempt a 0644 credential file. Non-credential files need not
+be 0600 or owned by the running user, but world-writable files always fail.
+Systems without Unix permission support fail closed. Failure is fatal during
+configuration loading; `--check` exits 1. The diagnostic includes the YAML
+file:line:column, field, and `(source: file:<target>)`, identifying the target
+without exposing its contents.
+
+Exact diagnostic messages from the resolver (the CLI adds `error:`, position,
+field and source):
+
+| Condition | Message |
+|---|---|
+| Cannot open target | `cannot read file: target` |
+| Cannot inspect metadata | `cannot inspect file: target` |
+| Not a regular file | `file: target must be a regular file` |
+| World-writable (checked before credential mode/owner) | `file: target must not be world-writable` |
+| Wrong credential mode or owner | `credential file: requires mode 0600 or 0400 and ownership by the running user` |
+| Cannot read contents as UTF-8 | `file: target must contain readable UTF-8` |
+| Platform lacks Unix permission checks | `file: permissions cannot be verified on this platform` |
+
+For example, the reproduced 0644 failure is:
+
+```text
+error: brokers.yaml:5:15: brokers[0].password: credential file: requires mode 0600 or 0400 and ownership by the running user (source: file:cloud.pw)
+```
+
+Use `chmod 600` (or `chmod 400` for read-only delivery) and `chown` to the service's
+UID/GID. See the [README's three-command recipe, systemd environment file,
+container secret mount and full transcript](README.md#supplying-secrets), and the
+[example layout](examples/secrets/README.md). The README is the runnable guide;
+this section specifies the checks it relies on.
+
+### Delivery and provenance
+
+* **systemd environment:** `EnvironmentFile=` supplies `${VARIABLE}` values.
+  The environment file contains assignments, not raw secret-file contents. For a
+  system service, use a root-owned 0600 environment file. Never embed secrets in
+  a unit; even a 0600 unit cannot hide properties exposed by the manager. For a
+  user service, its manager must be able to read the file. Environment-file
+  permissions are deployment precautions, not checks performed by mqttxchange.
+* **Container files:** a mounted secret supplies `file:`, not `${VARIABLE}`.
+  For Podman, explicitly request `target=cloud.pw,uid=<service-uid>,gid=<service-gid>,mode=0600`
+  so `/run/secrets/cloud.pw` is owned by the effective container user. A default
+  0444 secret fails. Host and container UIDs can differ under user namespaces;
+  the ownership visible to the process inside the container is what matters.
+
 Neither credential values nor raw parser errors appear in logs or check output.
 Provenance prints `literal`, `env:VARIABLE`, or `file:/path` at the original YAML
 coordinate; source metadata contains supplied fields (defaults are documented
-above, not reported as if they appeared in YAML).
+above, not reported as if they appeared in YAML). Only username/password have
+credential redaction guarantees; other resolved fields are ordinary configuration.
+`scripts/check-secrets.sh` exercises both 0600 success and 0644 failure and asserts
+that generated username/password values are absent from both outputs.
 
 Warnings permit startup: incomplete username/password pairs, explicit queues
 without pacing, unused unique brokers, names differing only by case, literal
