@@ -115,21 +115,9 @@ fn valid_name(name: &str) -> bool {
 /// Validate an MQTT filter's syntax, not whether it matches a topic.
 ///
 /// # Errors
-/// Returns a static, value-free explanation for invalid filters.
-pub fn topic_filter(filter: &str) -> Result<(), &'static str> {
-    if filter.is_empty() || filter.contains('\0') {
-        return Err("expected a non-empty UTF-8 topic filter without NUL");
-    }
-    let levels: Vec<_> = filter.split('/').collect();
-    for (i, level) in levels.iter().enumerate() {
-        if level.contains('#') && (*level != "#" || i + 1 != levels.len()) {
-            return Err("# must be alone and last in its topic level");
-        }
-        if level.contains('+') && *level != "+" {
-            return Err("+ must be alone in its topic level");
-        }
-    }
-    Ok(())
+/// Returns a value-free explanation naming the offending level.
+pub fn topic_filter(filter: &str) -> Result<(), crate::route::filter::FilterError> {
+    filter.parse::<crate::route::filter::TopicFilter>().map(|_| ())
 }
 
 fn distance(a: &str, b: &str) -> usize {
@@ -292,9 +280,9 @@ pub(crate) fn semantics(
                 error(field, &message)
             })
         };
-        let input = lookup(&rule.input, "in")?;
-        let output = lookup(&rule.output, "out")?;
-        topic_filter(&rule.topic).map_err(|message| error("topic", message))?;
+        lookup(&rule.input, "in")?;
+        lookup(&rule.output, "out")?;
+        topic_filter(&rule.topic).map_err(|message| error("topic", &message.to_string()))?;
         if rule.topic_prefix.contains(['+', '#', '\0']) {
             return Err(error(
                 "topic_prefix",
@@ -313,12 +301,7 @@ pub(crate) fn semantics(
                 "duplicate rule would double-publish (in, out, topic, topic_prefix)",
             ));
         }
-        if input.endpoint() == output.endpoint() && rule.topic_prefix.is_empty() {
-            return Err(error(
-                "out",
-                "immediate self-loop: same endpoint requires a non-empty topic_prefix",
-            ));
-        }
+
     }
     Ok(warnings)
 }
