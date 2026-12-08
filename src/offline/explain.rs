@@ -190,7 +190,8 @@ impl View<'_> {
         );
     }
 
-    fn summary(&self) -> String {
+    /// Matches, distinct destinations, topic-too-long drops, suppressed prefixes.
+    fn tally(&self) -> (usize, usize, usize, usize) {
         let (mut matched, mut too_long, mut suppressed) = (0, 0, 0);
         let mut destinations = BTreeSet::new();
         for row in &self.rows {
@@ -204,11 +205,16 @@ impl View<'_> {
             }
             matched += 1;
         }
+        (matched, destinations.len(), too_long, suppressed)
+    }
+
+    fn summary(&self) -> String {
+        let (matched, destinations, too_long, suppressed) = self.tally();
         let mut line = format!(
             "{}, {}, {}",
             plural(self.rows.len(), "rule", "rules"),
             plural(matched, "match", "matches"),
-            plural(destinations.len(), "destination", "destinations")
+            plural(destinations, "destination", "destinations")
         );
         if too_long > 0 {
             let _ = write!(line, ", {too_long} dropped (topic too long)");
@@ -222,19 +228,7 @@ impl View<'_> {
     fn json(&self) -> String {
         let message = self.message;
         let rows = self.rows.iter().map(|row| self.row_json(row)).collect();
-        let (mut matched, mut too_long, mut suppressed) = (0, 0, 0);
-        let mut destinations = BTreeSet::new();
-        for row in &self.rows {
-            match &row.outcome {
-                Outcome::NoMatch(_) => {}
-                Outcome::TooLong(_) => (matched, too_long) = (matched + 1, too_long + 1),
-                Outcome::Forward { suppressed: s, .. } => {
-                    matched += 1;
-                    suppressed += usize::from(*s);
-                    destinations.insert(row.output);
-                }
-            }
-        }
+        let (matched, destinations, too_long, suppressed) = self.tally();
         Json::Obj(vec![
             (
                 "message",
@@ -252,7 +246,7 @@ impl View<'_> {
                 Json::Obj(vec![
                     ("rules", Json::num(self.rows.len())),
                     ("matches", Json::num(matched)),
-                    ("destinations", Json::num(destinations.len())),
+                    ("destinations", Json::num(destinations)),
                     ("dropped_topic_too_long", Json::num(too_long)),
                     ("prefix_suppressed", Json::num(suppressed)),
                 ]),

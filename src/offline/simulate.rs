@@ -355,18 +355,18 @@ struct View<'a> {
 }
 
 impl View<'_> {
-    fn topic(&self, id: u64) -> &str {
+    fn input(&self, id: u64) -> Option<&InputMessage> {
         usize::try_from(id)
             .ok()
             .and_then(|id| self.inputs.get(id.wrapping_sub(1)))
-            .map_or("", |input| input.message.topic.as_str())
+    }
+
+    fn topic(&self, id: u64) -> &str {
+        self.input(id).map_or("", |input| input.message.topic.as_str())
     }
 
     fn line(&self, id: u64) -> usize {
-        usize::try_from(id)
-            .ok()
-            .and_then(|id| self.inputs.get(id.wrapping_sub(1)))
-            .map_or(0, |input| input.line)
+        self.input(id).map_or(0, |input| input.line)
     }
 
     fn destinations(&self) -> impl Iterator<Item = (usize, &Session)> {
@@ -393,7 +393,10 @@ impl View<'_> {
                 self.report.topic_limit
             ),
             (Reason::PublishRejected, _) => "publish rejected by the destination".to_owned(),
-            (Reason::NoMatchingRule, _) => "no matching rule".to_owned(),
+            (Reason::NoMatchingRule, _) => match self.input(discard.id).and_then(|i| i.from.as_deref()) {
+                Some(broker) => format!("no matching rule takes input from {broker}"),
+                None => "no matching rule".to_owned(),
+            },
             (Reason::AfterWindow, _) => "after the --for window; never sent".to_owned(),
             (Reason::QueueFull | Reason::ThrottledOut, None) => discard.reason.key().to_owned(),
         }
@@ -444,12 +447,15 @@ impl View<'_> {
         let unrouted: Vec<_> = report.discarded.iter()
             .filter(|d| d.destination.is_none())
             .collect();
-        out.push('\n');
-        section(&mut out, "not routed", unrouted.len());
+        out.push_str(if unrouted.is_empty() {
+            "\nnot routed: none\n"
+        } else {
+            "\nnot routed\n"
+        });
         for d in unrouted {
             let _ = writeln!(
                 out,
-                "    {}  #{}  {}  {}",
+                "  {}  #{}  {}  {}",
                 offset_text(d.at),
                 d.id,
                 self.topic(d.id),
