@@ -206,6 +206,23 @@ empty string.
 
 QoS and the retain flag pass through untouched — what goes in is what comes out.
 
+### Test it offline
+
+No broker needed. `explain` shows what every rule does with one message, and why:
+
+```text
+$ mqttxchange explain --topic home/kitchen/temp --payload 21.5
+MATCH    rule[0]  edge -> hub  topic home/+/temp
+  out topic    site1/home/kitchen/temp  (topic_prefix "site1/")
+  out payload  edge1:<payload>  (prefix 6B + payload 4B = 10 bytes)
+...
+```
+
+`simulate --input traffic.txt` replays timed messages through the real throttles and
+queues on a virtual clock. It prints what each broker would receive, in order, and what
+would be dropped and why. The output is deterministic, so you can diff it in your own
+CI. See [CONFIGURATION.md](CONFIGURATION.md#offline-dry-runs-explain-and-simulate).
+
 ## Planned for v0.1.0
 
 Strict YAML config with line-accurate error messages · per-broker `throttle` and keep-the-newest

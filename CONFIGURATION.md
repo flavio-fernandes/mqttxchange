@@ -195,6 +195,119 @@ without pacing, unused unique brokers, names differing only by case, literal
 passwords in group/world-readable config files, unusual port/TLS combinations,
 and disabled TLS verification. Every diagnostic carries file:line:column.
 
+## Offline dry runs: `explain` and `simulate`
+
+Both subcommands load and validate the same two files as `--check` (same flags,
+environment variables and search order), then answer from the router's own plan,
+matcher, transforms, token buckets and queues. Neither contacts a broker. Neither
+prints a host, port, client id, username, password or TLS path, in either format, at
+any log level. `--brokers`, `--rules`, `--allow-loops` and `--log-level` may appear
+before or after the subcommand. Exit status is 0, or 1 with one `error:` line for a
+configuration, usage or input error. Logging defaults to `warn` here (`--log-level`
+or `RUST_LOG` override it), so a normal run prints only the report, on stdout.
+`${VAR}` and `file:` values must still resolve, as for `--check`; in CI, set dummy
+values.
+
+### `explain`
+
+```
+mqttxchange explain --topic TOPIC [--payload TEXT] [--retain] [--qos 0|1|2]
+                    [--format text|json] [--max-topic-bytes N]
+```
+
+For one hypothetical message, `explain` walks every rule in declaration order, as if the
+rule's `in` broker had delivered the message. A matching rule shows:
+
+* the source and destination sessions, with their throttle and queue
+* the published topic (`topic_prefix` + topic)
+* the payload shape (`prefix` + `<payload>`, with byte counts)
+* QoS and retain, which are always preserved
+* what happened to `prefix`: applied, none configured, or **SUPPRESSED** because the
+  message is a retained delete (retain set, empty payload)
+
+A rule that does not match names the reason. A rewritten topic over the cap is shown as
+dropped. The last line is a summary. `--payload` defaults to empty, so `--retain`
+alone is a retained delete:
+
+```text
+$ mqttxchange explain --topic home/kitchen/temp --retain
+explain: topic home/kitchen/temp, payload 0 bytes, qos 0, retain yes (a retained delete)
+MATCH    rule[0]  edge -> hub  topic home/+/temp
+  session      edge session[1] (shared, throttle unlimited, queue unlimited)  ->  hub session[2] (shared, throttle 2/1s, queue 2)
+  out topic    site1/home/kitchen/temp  (topic_prefix "site1/")
+  out payload  <empty>  (0 bytes, retained delete)
+  qos/retain   qos 0, retain yes (preserved from the inbound message)
+  prefix       SUPPRESSED: retained delete (retain set, empty payload); "edge1:" not prepended, payload stays empty
+...
+3 rules, 2 matches, 2 destinations, prefix suppressed on 1 (retained delete)
+```
+
+`session[N]` numbers are the ones `--print-plan` shows. `--max-topic-bytes` sets the
+rewritten-topic byte cap (default and maximum 65,535).
+
+### `simulate`
+
+```
+mqttxchange simulate --input FILE [--for DURATION] [--format text|json]
+                     [--max-topic-bytes N]
+```
+
+The input file has one message per line:
+
+```
+[@TIME|+DELTA] [from=BROKER] TOPIC [PAYLOAD] [qos=0|1|2] [retain]
+```
+
+* `@TIME` is virtual time since the start: `@0`, `@250ms`, `@1.5s` (the throttle
+  units). `+DELTA` is relative to the previous line. With neither, the line is at the
+  same instant as the previous one (the first line is at `@0`). Time never goes
+  backwards.
+* `from=BROKER` delivers the message only to that broker's sessions. Without it, the
+  message reaches every session whose subscriptions match, as each source broker would
+  deliver it.
+* `TOPIC` is a concrete topic, with no wildcards.
+* `PAYLOAD` is either one token without whitespace, or double-quoted with `\\`, `\"`,
+  `\n`, `\r` and `\t` escapes. `""` is an empty payload. Quote a payload that contains
+  whitespace, starts with `#`, or reads `retain` or `qos=N`.
+* `qos=` defaults to 0. `retain` sets the retain flag; an empty retained payload is a
+  retained delete.
+* Blank lines and `#` comments are ignored.
+
+Errors name `FILE:LINE` and say what was expected; the line itself is not echoed.
+
+Every session is connected from time zero, and every destination accepts each publish
+at once. The report therefore shows the bridge's own decisions: throttle delays, queue
+shedding (including the retained-delete case above) and the topic cap. It does not show
+broker or network behaviour. Messages at the same instant are all received before the
+router is driven. The run covers one hop: forwarded messages are not fed back as input,
+so a chain needs one simulation per hop. Without `--for`, the run continues until every
+queue drains. With `--for`, it stops at that virtual time. Messages still queued at that
+point are reported as *throttled out*; later input is reported as *after window*.
+
+For each destination, in plan order, the report lists:
+
+* **delivered**: virtual time, `#N` (the Nth message in the file), rule, published
+  topic, payload, QoS and retain
+* **dropped**, with the reason:
+  * `queue full at BROKER in|out`: the ingress or egress gate that evicted it
+  * `topic too long`
+  * `throttled out`
+
+Messages that reached no rule are listed under **not routed** (no matching rule, or
+after window), followed by a summary. Counts are per delivery: a message fanned out to
+two rules counts once for each. Text times are truncated to milliseconds. JSON gives
+microseconds (`at_us`, `end_us`) and the input `line`.
+
+The output is deterministic: the same config and input give byte-identical output in
+either format, because time is virtual and every collection is ordered. A user can
+therefore test their own config in CI:
+
+```sh
+mqttxchange --brokers brokers.yaml --rules rules.yaml simulate --input traffic.txt > expected.txt
+# later, in CI:
+mqttxchange --brokers brokers.yaml --rules rules.yaml simulate --input traffic.txt | diff -u expected.txt -
+```
+
 ## Current event inventory
 
 * `info`: `configuration validated; offline check complete`, with broker/rule counts.
@@ -264,7 +377,8 @@ messages globally per session direction, not the newest value per topic.
 
 The library's `Router::new` optional `topic_limit` argument is a UTF-8 byte cap,
 clamped to 65,535. `None` uses that MQTT maximum. Overlong rewrites are dropped,
-not published. This is an API option, not a new YAML field or CLI flag.
+not published. `explain` and `simulate` expose it as `--max-topic-bytes`; it is not
+a YAML field.
 
 Counters are available via `Router::stats()` (no status command yet):
 

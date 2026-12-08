@@ -1,0 +1,175 @@
+{
+  "messages": 8,
+  "end_us": 1000000,
+  "topic_limit": 40,
+  "rules": 3,
+  "destinations": [
+    {
+      "broker": "cloud",
+      "session": 0,
+      "mode": "shared",
+      "throttle": "10/6s",
+      "queue": "200",
+      "delivered": [
+        {
+          "at_us": 0,
+          "id": 1,
+          "line": 2,
+          "rule": 1,
+          "topic": "home/kitchen/temp",
+          "payload": "21.5",
+          "qos": 0,
+          "retain": false
+        },
+        {
+          "at_us": 0,
+          "id": 2,
+          "line": 3,
+          "rule": 1,
+          "topic": "home/hall/temp",
+          "payload": "19.0",
+          "qos": 1,
+          "retain": false
+        },
+        {
+          "at_us": 0,
+          "id": 3,
+          "line": 4,
+          "rule": 1,
+          "topic": "home/attic/temp",
+          "payload": "30.1",
+          "qos": 0,
+          "retain": false
+        },
+        {
+          "at_us": 100000,
+          "id": 4,
+          "line": 5,
+          "rule": 1,
+          "topic": "home/kitchen/temp",
+          "payload": "21.6",
+          "qos": 0,
+          "retain": false
+        },
+        {
+          "at_us": 700000,
+          "id": 6,
+          "line": 7,
+          "rule": 1,
+          "topic": "home/kitchen/temp",
+          "payload": "",
+          "qos": 0,
+          "retain": true
+        }
+      ],
+      "dropped": [
+        {
+          "at_us": 700000,
+          "id": 7,
+          "line": 8,
+          "rule": 2,
+          "topic": "sensors/basement/humidity",
+          "reason": "topic_too_long",
+          "gate": {
+            "broker": "cloud",
+            "session": 0,
+            "dir": "out"
+          }
+        }
+      ]
+    },
+    {
+      "broker": "hub",
+      "session": 2,
+      "mode": "shared",
+      "throttle": "2/1s",
+      "queue": "2",
+      "delivered": [
+        {
+          "at_us": 0,
+          "id": 2,
+          "line": 3,
+          "rule": 0,
+          "topic": "site1/home/hall/temp",
+          "payload": "edge1:19.0",
+          "qos": 1,
+          "retain": false
+        },
+        {
+          "at_us": 0,
+          "id": 3,
+          "line": 4,
+          "rule": 0,
+          "topic": "site1/home/attic/temp",
+          "payload": "edge1:30.1",
+          "qos": 0,
+          "retain": false
+        },
+        {
+          "at_us": 500000,
+          "id": 4,
+          "line": 5,
+          "rule": 0,
+          "topic": "site1/home/kitchen/temp",
+          "payload": "edge1:21.6",
+          "qos": 0,
+          "retain": false
+        },
+        {
+          "at_us": 1000000,
+          "id": 6,
+          "line": 7,
+          "rule": 0,
+          "topic": "site1/home/kitchen/temp",
+          "payload": "",
+          "qos": 0,
+          "retain": true
+        }
+      ],
+      "dropped": [
+        {
+          "at_us": 0,
+          "id": 1,
+          "line": 2,
+          "rule": 0,
+          "topic": "home/kitchen/temp",
+          "reason": "queue_full",
+          "gate": {
+            "broker": "hub",
+            "session": 2,
+            "dir": "out"
+          }
+        }
+      ]
+    }
+  ],
+  "not_routed": [
+    {
+      "at_us": 200000,
+      "id": 5,
+      "line": 6,
+      "rule": null,
+      "topic": "garage/door",
+      "reason": "no_matching_rule",
+      "gate": null
+    },
+    {
+      "at_us": 1000000,
+      "id": 8,
+      "line": 9,
+      "rule": null,
+      "topic": "home/kitchen/temp",
+      "reason": "no_matching_rule",
+      "gate": null
+    }
+  ],
+  "summary": {
+    "delivered": 9,
+    "queue_full": 1,
+    "topic_too_long": 1,
+    "publish_rejected": 0,
+    "throttled_out": 0,
+    "no_matching_rule": 2,
+    "after_window": 0
+  }
+}

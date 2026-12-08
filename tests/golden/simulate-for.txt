@@ -1,0 +1,26 @@
+simulate: 8 messages, virtual clock +0.000s to +0.800s
+
+destination cloud session[0] (shared, throttle 10/6s, queue 200)
+  delivered
+    +0.000s  #1  rule[1]  home/kitchen/temp  "21.5"  qos 0  retain no
+    +0.000s  #2  rule[1]  home/hall/temp  "19.0"  qos 1  retain no
+    +0.000s  #3  rule[1]  home/attic/temp  "30.1"  qos 0  retain no
+    +0.100s  #4  rule[1]  home/kitchen/temp  "21.6"  qos 0  retain no
+    +0.700s  #6  rule[1]  home/kitchen/temp  ""  qos 0  retain yes
+  dropped
+    +0.700s  #7  rule[2]  sensors/basement/humidity  topic too long after topic_prefix (limit 40 bytes)
+
+destination hub session[2] (shared, throttle 2/1s, queue 2)
+  delivered
+    +0.000s  #2  rule[0]  site1/home/hall/temp  "edge1:19.0"  qos 1  retain no
+    +0.000s  #3  rule[0]  site1/home/attic/temp  "edge1:30.1"  qos 0  retain no
+    +0.500s  #4  rule[0]  site1/home/kitchen/temp  "edge1:21.6"  qos 0  retain no
+  dropped
+    +0.000s  #1  rule[0]  home/kitchen/temp  queue full at hub out (queue 2, newest kept)
+    +0.800s  #6  rule[0]  home/kitchen/temp  throttled out: still queued at hub out when --for ended
+
+not routed
+  +0.200s  #5  garage/door  no matching rule
+  +1.000s  #8  home/kitchen/temp  after the --for window; never sent
+
+summary: 8 delivered, 1 queue full, 1 topic too long, 0 publish rejected, 1 throttled out, 1 no matching rule, 1 after window

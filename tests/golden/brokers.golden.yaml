@@ -1,0 +1,16 @@
+# Fixture for the explain/simulate golden tests. The cloud credentials are
+# generated per test run and must never appear in any output.
+brokers:
+  - name: edge
+    host: edge.invalid
+  - name: hub
+    host: hub.invalid
+    throttle: 2/1s
+    queue: 2
+  - name: cloud
+    host: cloud.invalid
+    tls: true
+    username: ${MQTTX_GOLDEN_USER}
+    password: ${MQTTX_GOLDEN_PW}
+    throttle: 10/6s
+    queue: 200

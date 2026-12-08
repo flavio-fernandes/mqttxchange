@@ -107,11 +107,37 @@ pub struct Dropped {
     pub reason: DropReason,
 }
 
+/// Bounded per-call delivery evidence, in transport acceptance order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Delivered {
+    /// Caller-assigned message identity, preserved across fan-out.
+    pub id: u64,
+    /// Rule that produced the publish.
+    pub rule: usize,
+    /// Destination session whose transport accepted it.
+    pub session: usize,
+}
+
+/// A message still waiting in a gate's queue, for offline inspection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Queued {
+    /// Caller-assigned message identity.
+    pub id: u64,
+    /// Matching rules (ingress) or the producing rule (egress).
+    pub rules: Vec<usize>,
+    /// Gate's session.
+    pub session: usize,
+    /// Gate direction.
+    pub direction: Direction,
+}
+
 /// Work completed by a drive call.
 #[derive(Debug, Default)]
 pub struct Progress {
     /// Exact drops in this call; caller may stream these to a simulator.
     pub dropped: Vec<Dropped>,
+    /// Accepted publishes in this call, in order per destination transport.
+    pub delivered: Vec<Delivered>,
     /// Earliest token deadline, or zero if the fairness quantum was exhausted.
     /// The owner must poll after this interval as well as on transport wakes.
     pub next_poll: Option<Duration>,
@@ -265,6 +291,30 @@ impl Router {
     #[must_use]
     pub fn stats(&self) -> &Stats {
         &self.stats
+    }
+    /// The transform `drive` applies for a rule, for offline explanation.
+    #[must_use]
+    pub fn transform(&self, rule: usize) -> Option<&Transform> {
+        self.transforms.get(rule)
+    }
+    /// Entries still queued, plan order, ingress before egress, oldest first.
+    #[must_use]
+    pub fn queued(&self) -> Vec<Queued> {
+        let mut queued = Vec::new();
+        for (session, gates) in self.gates.iter().enumerate() {
+            for (direction, gate) in [
+                (Direction::In, &gates.input),
+                (Direction::Out, &gates.output),
+            ] {
+                queued.extend(gate.queue.iter().map(|event| Queued {
+                    id: event.id,
+                    rules: event.rules.clone(),
+                    session,
+                    direction,
+                }));
+            }
+        }
+        queued
     }
 
     /// Report a successful connection AFTER subscriptions have been restored.
@@ -515,6 +565,11 @@ impl Router {
                     self.stats.rules[rule].last_forwarded_at = Some(timestamp());
                     self.stats.sessions[session].published =
                         self.stats.sessions[session].published.saturating_add(1);
+                    progress.delivered.push(Delivered {
+                        id: event.id,
+                        rule,
+                        session,
+                    });
                     tracing::debug!(target: "mqttxchange::messages", broker = %self.plan.sessions[session].broker, session = %self.plan.sessions[session].key, rule, dir = "out", topic = %event.message.topic, bytes = event.message.payload.len(), qos = ?event.message.qos, retain = event.message.retain, "publish accepted by transport");
                 }
                 Poll::Ready(Err(error)) => {

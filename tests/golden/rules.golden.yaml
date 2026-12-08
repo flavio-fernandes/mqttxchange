@@ -1,0 +1,14 @@
+rules:
+  - in: edge
+    out: hub
+    topic: home/+/temp
+    prefix: 'edge1:'
+    topic_prefix: 'site1/'
+  - in: edge
+    out: cloud
+    topic: home/#
+  - in: edge
+    out: cloud
+    topic: sensors/#
+    prefix: 's:'
+    topic_prefix: 'site1/sensors-archive/'

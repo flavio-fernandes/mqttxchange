@@ -130,3 +130,23 @@ counts saturate. Queue depth is a live gauge and can decrease. Counters are not 
 persisted or reconciled across reload. `suspected_loop` is reserved at zero until
 the runtime loop detector is implemented. Payloads are deliberately omitted from
 Debug and all router logs; trace payload rendering is left to observability work.
+
+## Offline dry runs
+
+`offline::explain` and `offline::simulate` reuse the router; they do not reimplement it.
+`explain` builds a `Router` and walks its plan in declaration order, applying
+`route::matcher::matches` and `Router::transform`, which returns the same transforms
+that `drive` applies. `simulate` drives a real `Router` over `FakeEgress` recorders on
+a current-thread tokio runtime with a paused clock (`start_paused`,
+`tokio::time::advance`). The gates read `tokio::time::Instant`, so they see virtual time
+without any change to their code. This is why the library enables tokio's `test-util`
+feature. The clock is paused only inside the simulator's own runtime, never in a
+service runtime. Two read-only seams were added for it, and both hold no router state:
+
+* `Progress::delivered`: id, rule and session for each accepted publish in a drive call
+* `Router::queued`: the entries still waiting at each gate
+
+The simulator advances to the earlier of the next input time and the router's
+`next_poll`, then receives before it drives. That is the order the drop-selection
+tests use, and `tests/offline.rs` replays that table through the simulator at both
+the ingress and the egress gate.

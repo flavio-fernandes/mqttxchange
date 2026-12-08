@@ -5,5 +5,6 @@
 pub mod cli;
 pub mod config;
 pub mod mqtt;
+pub mod offline;
 pub mod rate;
 pub mod route;

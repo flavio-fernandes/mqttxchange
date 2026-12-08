@@ -1,0 +1,9 @@
+# [@time|+delta] [from=broker] topic [payload] [qos=N] [retain]
+@0       home/kitchen/temp          21.5
+@0       home/hall/temp             19.0    qos=1
+@0       home/attic/temp            30.1
+@100ms   home/kitchen/temp          21.6
++100ms   garage/door                open
+@700ms   home/kitchen/temp          ""      retain
+@700ms   sensors/basement/humidity  "40 %"  qos=2
+@1s      from=hub  home/kitchen/temp  "only edge subscribes"
