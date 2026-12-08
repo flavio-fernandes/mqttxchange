@@ -221,7 +221,7 @@ impl Runtime {
         let mut deadline = Box::pin(tokio::time::sleep(timeout));
         poll_fn(|cx| {
             if deadline.as_mut().poll(cx).is_ready() {
-                return Poll::Ready(Ok(()));
+                return Poll::Ready(Ok::<(), RouterError>(()));
             }
             self.network(cx, false)?;
             let mut transports: Vec<&mut dyn Egress> = self

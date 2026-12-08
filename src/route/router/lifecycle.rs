@@ -149,7 +149,8 @@ impl Router {
         let mut total = 0u64;
         for &index in selected {
             let mut count = 0u64;
-            for gate in [&mut self.gates[index].input, &mut self.gates[index].output] {
+            let gates = &mut self.gates[index];
+            for gate in [&mut gates.input, &mut gates.output] {
                 while let Some(event) = gate.queue.pop() {
                     count = count.saturating_add(1);
                     for rule in event.rules {
