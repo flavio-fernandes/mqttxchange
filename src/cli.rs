@@ -22,7 +22,7 @@ pub struct Cli {
     /// Disable loop protection (dangerous, including for retained messages).
     #[arg(long)]
     pub allow_loops: bool,
-    /// Instance component of client ids; overrides MQTTXCHANGE_INSTANCE and hostname.
+    /// Instance component of client ids; overrides `MQTTXCHANGE_INSTANCE` and hostname.
     #[arg(long)]
     pub client_id_prefix: Option<String>,
     /// Logging threshold; `RUST_LOG` applies when this is omitted.

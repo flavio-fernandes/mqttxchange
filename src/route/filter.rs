@@ -20,6 +20,7 @@ impl TopicFilter {
     ///
     /// # Errors
     /// Reports the offending level for invalid UTF-8 or filter syntax.
+    #[allow(clippy::naive_bytecount)] // Error-only path; no dependency for a delimiter count.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, FilterError> {
         let text = std::str::from_utf8(bytes).map_err(|error| FilterError {
             level: bytes[..error.valid_up_to()]

@@ -25,7 +25,7 @@ pub struct Session {
     pub client_id: String,
     /// True for a connection dedicated to one rule reference.
     pub unique: bool,
-    /// Deduplicated, lexically sorted subscriptions, to be subscribed at QoS 2.
+    /// Deduplicated, lexically sorted subscriptions, to be subscribed at `QoS` 2.
     pub filters: BTreeSet<TopicFilter>,
     /// Rule indices receiving messages from this session.
     pub subscribe_rules: Vec<usize>,
@@ -90,10 +90,11 @@ fn stable_hash(text: &str) -> u64 {
 }
 
 fn rule_identity(rule: &Rule) -> String {
-    [&rule.input, &rule.output, &rule.topic, &rule.topic_prefix]
-        .iter()
-        .map(|s| format!("{}:{s}", s.len()))
-        .collect()
+    let mut identity = String::new();
+    for value in [&rule.input, &rule.output, &rule.topic, &rule.topic_prefix] {
+        let _ = write!(identity, "{}:{value}", value.len());
+    }
+    identity
 }
 
 fn key(broker: &str, unique: bool, rule: &Rule, direction: &str) -> String {

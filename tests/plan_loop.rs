@@ -9,7 +9,10 @@ use mqttxchange::config::{
 };
 use std::{collections::BTreeMap, fs, process::Command};
 
-fn snapshot(unique: bool, rules: &[(&str, &str, &str, &str)]) -> Snapshot {
+type RuleSpec<'a> = (&'a str, &'a str, &'a str, &'a str);
+type LoopCase<'a> = (&'a [RuleSpec<'a>], Option<&'a str>);
+
+fn snapshot(unique: bool, rules: &[RuleSpec<'_>]) -> Snapshot {
     let brokers = ["a", "b", "c"]
         .map(|name| {
             yaml_serde::from_str::<Broker>(&format!(
@@ -140,7 +143,7 @@ fn client_ids_are_bounded_and_stable_across_rebuild_and_reload() {
 #[test]
 #[allow(clippy::too_many_lines)]
 fn loop_table_rejects_only_repeatable_cycles() {
-    let cases: &[(&[(&str, &str, &str, &str)], Option<&str>)] = &[
+    let cases: &[LoopCase<'_>] = &[
         (&[("a", "a", "x", "")], Some("immediate self-loop")),
         (
             &[("a", "b", "a/#", ""), ("b", "a", "a/+/b", "")],
@@ -234,7 +237,7 @@ fn budgets_bail_out_without_accusing_a_loop() {
         },
         Limits {
             nodes: 128,
-            steps: 100,
+            steps: 60,
         },
     ] {
         assert_eq!(
