@@ -293,15 +293,15 @@ async fn mutual_tls_accepts_the_configured_identity() {
     // rejected at once. The server's alert is often lost to the reset that follows
     // it, so the client may only see the connection drop (see ARCHITECTURE.md).
     assert!(
-        matches!(
-            reports[1].outcome,
-            Err(Failure::Tls(_) | Failure::Network)
+        matches!(reports[1].outcome, Err(Failure::Tls(_) | Failure::Network)),| Failure::Network)
         ),
         "{:?}",
         reports[1].outcome
     );
     assert!(reports[1].latency < Duration::from_secs(5));
-    println!("tls mutual: PASS identity accepted; no-certificate client rejected without a timeout");
+    println!(
+        "tls mutual: PASS identity accepted; no-certificate client rejected without a timeout"
+    );
 }
 
 #[tokio::test]
