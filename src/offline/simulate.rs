@@ -405,7 +405,7 @@ impl View<'_> {
             (Reason::PublishRejected, _) => "publish rejected by the destination".to_owned(),
             (Reason::NoMatchingRule, _) => {
                 match self.input(discard.id).and_then(|i| i.from.as_deref()) {
-                    Some(broker) => format!("no matching rule takes input from {broker}"),
+                    Some(broker) => format!("no rule takes input from {broker} for this topic"),
                     None => "no matching rule".to_owned(),
                 }
             }

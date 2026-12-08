@@ -1,0 +1,42 @@
+{
+  "message": {
+    "topic": "garage/door",
+    "payload_bytes": 4,
+    "qos": 0,
+    "retain": false,
+    "retained_delete": false
+  },
+  "rules": [
+    {
+      "rule": 0,
+      "in": "edge",
+      "out": "hub",
+      "filter": "home/+/temp",
+      "matched": false,
+      "reason": "topic does not match"
+    },
+    {
+      "rule": 1,
+      "in": "edge",
+      "out": "cloud",
+      "filter": "home/#",
+      "matched": false,
+      "reason": "topic does not match"
+    },
+    {
+      "rule": 2,
+      "in": "edge",
+      "out": "cloud",
+      "filter": "sensors/#",
+      "matched": false,
+      "reason": "topic does not match"
+    }
+  ],
+  "summary": {
+    "rules": 3,
+    "matches": 0,
+    "destinations": 0,
+    "dropped_topic_too_long": 0,
+    "prefix_suppressed": 0
+  }
+}

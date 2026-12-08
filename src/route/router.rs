@@ -302,8 +302,10 @@ impl Router {
     pub fn queued(&self) -> Vec<Queued> {
         let mut queued = Vec::new();
         for (session, gates) in self.gates.iter().enumerate() {
-            for (direction, gate) in [(Direction::In, &gates.input), (Direction::Out, &gates.output)]
-            {
+            for (direction, gate) in [
+                (Direction::In, &gates.input),
+                (Direction::Out, &gates.output),
+            ] {
                 queued.extend(gate.queue.iter().map(|event| Queued {
                     id: event.id,
                     rules: event.rules.clone(),

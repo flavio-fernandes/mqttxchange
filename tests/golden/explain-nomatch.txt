@@ -1,0 +1,6 @@
+explain: topic garage/door, payload 4 bytes, qos 0, retain no
+NO MATCH rule[0]  edge -> hub  topic home/+/temp  (topic does not match)
+NO MATCH rule[1]  edge -> cloud  topic home/#  (topic does not match)
+NO MATCH rule[2]  edge -> cloud  topic sensors/#  (topic does not match)
+
+3 rules, 0 matches, 0 destinations

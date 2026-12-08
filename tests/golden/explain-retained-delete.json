@@ -1,0 +1,88 @@
+{
+  "message": {
+    "topic": "home/kitchen/temp",
+    "payload_bytes": 0,
+    "qos": 0,
+    "retain": true,
+    "retained_delete": true
+  },
+  "rules": [
+    {
+      "rule": 0,
+      "in": "edge",
+      "out": "hub",
+      "filter": "home/+/temp",
+      "matched": true,
+      "source": {
+        "broker": "edge",
+        "session": 1,
+        "mode": "shared",
+        "throttle": "unlimited",
+        "queue": "unlimited"
+      },
+      "destination": {
+        "broker": "hub",
+        "session": 2,
+        "mode": "shared",
+        "throttle": "2/1s",
+        "queue": "2"
+      },
+      "out_topic": "site1/home/kitchen/temp",
+      "topic_prefix": "site1/",
+      "out_payload": "",
+      "out_payload_bytes": 0,
+      "prefix": "edge1:",
+      "prefix_applied": false,
+      "prefix_suppressed": true,
+      "qos": 0,
+      "retain": true,
+      "dropped": null
+    },
+    {
+      "rule": 1,
+      "in": "edge",
+      "out": "cloud",
+      "filter": "home/#",
+      "matched": true,
+      "source": {
+        "broker": "edge",
+        "session": 1,
+        "mode": "shared",
+        "throttle": "unlimited",
+        "queue": "unlimited"
+      },
+      "destination": {
+        "broker": "cloud",
+        "session": 0,
+        "mode": "shared",
+        "throttle": "10/6s",
+        "queue": "200"
+      },
+      "out_topic": "home/kitchen/temp",
+      "topic_prefix": "",
+      "out_payload": "",
+      "out_payload_bytes": 0,
+      "prefix": "",
+      "prefix_applied": false,
+      "prefix_suppressed": false,
+      "qos": 0,
+      "retain": true,
+      "dropped": null
+    },
+    {
+      "rule": 2,
+      "in": "edge",
+      "out": "cloud",
+      "filter": "sensors/#",
+      "matched": false,
+      "reason": "topic does not match"
+    }
+  ],
+  "summary": {
+    "rules": 3,
+    "matches": 2,
+    "destinations": 2,
+    "dropped_topic_too_long": 0,
+    "prefix_suppressed": 1
+  }
+}

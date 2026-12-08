@@ -1,0 +1,16 @@
+explain: topic home/kitchen/temp, payload 0 bytes, qos 0, retain yes (a retained delete)
+MATCH    rule[0]  edge -> hub  topic home/+/temp
+  session      edge session[1] (shared, throttle unlimited, queue unlimited)  ->  hub session[2] (shared, throttle 2/1s, queue 2)
+  out topic    site1/home/kitchen/temp  (topic_prefix "site1/")
+  out payload  <empty>  (0 bytes, retained delete)
+  qos/retain   qos 0, retain yes (preserved from the inbound message)
+  prefix       SUPPRESSED: retained delete (retain set, empty payload); "edge1:" not prepended, payload stays empty
+MATCH    rule[1]  edge -> cloud  topic home/#
+  session      edge session[1] (shared, throttle unlimited, queue unlimited)  ->  cloud session[0] (shared, throttle 10/6s, queue 200)
+  out topic    home/kitchen/temp
+  out payload  <empty>  (0 bytes, retained delete)
+  qos/retain   qos 0, retain yes (preserved from the inbound message)
+  prefix       none configured; retained delete forwarded empty
+NO MATCH rule[2]  edge -> cloud  topic sensors/#  (topic does not match)
+
+3 rules, 2 matches, 2 destinations, prefix suppressed on 1 (retained delete)

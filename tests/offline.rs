@@ -81,19 +81,8 @@ const FANOUT: &[&str] = &[
     "--payload",
     "21.5",
 ];
-const NO_MATCH: &[&str] = &[
-    "explain",
-    "--topic",
-    "garage/door",
-    "--payload",
-    "open",
-];
-const DELETE: &[&str] = &[
-    "explain",
-    "--topic",
-    "home/kitchen/temp",
-    "--retain",
-];
+const NO_MATCH: &[&str] = &["explain", "--topic", "garage/door", "--payload", "open"];
+const DELETE: &[&str] = &["explain", "--topic", "home/kitchen/temp", "--retain"];
 const TOO_LONG: &[&str] = &[
     "explain",
     "--topic",
@@ -129,7 +118,10 @@ fn explain_match_fanout_topic_prefix_and_nonmatch() {
 fn explain_no_match() {
     let text = golden("explain-nomatch.txt", NO_MATCH);
     assert!(text.ends_with("3 rules, 0 matches, 0 destinations\n"));
-    golden("explain-nomatch.json", &with(NO_MATCH, &["--format", "json"]));
+    golden(
+        "explain-nomatch.json",
+        &with(NO_MATCH, &["--format", "json"]),
+    );
 }
 
 #[test]

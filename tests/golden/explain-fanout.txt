@@ -1,0 +1,16 @@
+explain: topic home/kitchen/temp, payload 4 bytes, qos 0, retain no
+MATCH    rule[0]  edge -> hub  topic home/+/temp
+  session      edge session[1] (shared, throttle unlimited, queue unlimited)  ->  hub session[2] (shared, throttle 2/1s, queue 2)
+  out topic    site1/home/kitchen/temp  (topic_prefix "site1/")
+  out payload  edge1:<payload>  (prefix 6B + payload 4B = 10 bytes)
+  qos/retain   qos 0, retain no (preserved from the inbound message)
+  prefix       applied "edge1:" (6 bytes)
+MATCH    rule[1]  edge -> cloud  topic home/#
+  session      edge session[1] (shared, throttle unlimited, queue unlimited)  ->  cloud session[0] (shared, throttle 10/6s, queue 200)
+  out topic    home/kitchen/temp
+  out payload  <payload>  (4 bytes, unchanged)
+  qos/retain   qos 0, retain no (preserved from the inbound message)
+  prefix       none configured
+NO MATCH rule[2]  edge -> cloud  topic sensors/#  (topic does not match)
+
+3 rules, 2 matches, 2 destinations
