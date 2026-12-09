@@ -5,6 +5,7 @@
 pub mod cli;
 pub mod config;
 pub mod lifecycle;
+pub mod logging;
 pub mod mqtt;
 pub mod offline;
 pub mod rate;

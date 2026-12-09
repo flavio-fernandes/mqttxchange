@@ -9,6 +9,7 @@ use crate::{
 };
 use clap::Parser;
 use std::{io::IsTerminal, path::PathBuf, time::Duration};
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 /// Validate an MQTT exchange configuration without contacting any broker.
 #[derive(Debug, Parser)]
@@ -46,6 +47,12 @@ pub struct Cli {
     /// Logging threshold; `RUST_LOG` applies when this is omitted.
     #[arg(long, global = true, value_parser = ["error", "warn", "info", "debug", "trace", "off"])]
     pub log_level: Option<String>,
+    /// Log MQTT message metadata at debug, with all other diagnostics at info.
+    #[arg(long, global = true, conflicts_with = "log_level")]
+    pub log_messages: bool,
+    /// Maximum payload bytes at trace (escaped; zero hides contents).
+    #[arg(long, global = true, default_value_t = 256)]
+    pub log_payload_limit: usize,
     /// Maximum paced queue drain before disconnecting (e.g. 5s).
     #[arg(long, default_value = "5s", value_parser = parse_window)]
     pub drain_timeout: Duration,
@@ -199,18 +206,23 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
     } else {
         "info"
     };
-    let filter = match cli.log_level {
-        Some(level) => tracing_subscriber::EnvFilter::try_new(level),
-        None => tracing_subscriber::EnvFilter::try_new(
-            std::env::var("RUST_LOG").unwrap_or_else(|_| default_level.to_owned()),
-        ),
-    }
-    .map_err(|_| CliError::Logging)?;
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .with_ansi(std::io::stderr().is_terminal())
-        .without_time()
+    let level = cli
+        .log_level
+        .unwrap_or_else(|| std::env::var("RUST_LOG").unwrap_or_else(|_| default_level.to_owned()));
+    let filter = crate::logging::filter(&level, cli.log_messages)?;
+    crate::logging::set_payload_limit(cli.log_payload_limit);
+    tracing_subscriber::registry()
+        .with(filter)
+        // Raw dependency events can contain credentials or whole packets.
+        .with(tracing_subscriber::filter::filter_fn(
+            crate::logging::application_target,
+        ))
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(std::io::stderr)
+                .with_ansi(std::io::stderr().is_terminal())
+                .without_time(),
+        )
         .try_init()
         .map_err(|_| CliError::Logging)?;
     if let Some(Command::Status(args)) = &cli.command {
@@ -244,7 +256,8 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
         brokers = snapshot.brokers.len(),
         rules = snapshot.rules.len(),
         sessions = plan.sessions.len(),
-        "configuration validated; offline check complete"
+        version = env!("CARGO_PKG_VERSION"),
+        "configuration validated"
     );
     for warning in &snapshot.warnings {
         tracing::warn!(diagnostic = %warning, "configuration warning; startup permitted");
