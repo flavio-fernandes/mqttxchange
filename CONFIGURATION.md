@@ -1,5 +1,11 @@
 # Configuration
 
+## Local status (no broker access)
+
+See [STATUS.md](STATUS.md) for the read-only Unix protocol, persistence, counter
+semantics, security bounds and examples. `mqttxchange status` requires no YAML
+configuration or credentials. HTTP endpoints are not provided by this command.
+
 ## Offline command
 
 ```

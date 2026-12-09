@@ -85,6 +85,10 @@ impl Runtime {
     pub fn reset_stats(&mut self) {
         self.router.reset_stats();
     }
+    /// Restore a completed interval without modifying live event counters.
+    pub fn restore_history(&mut self, report: crate::status::Report) {
+        self.router.restore_history(report);
+    }
     /// Connected broker entries, not individual unique sessions.
     #[must_use]
     pub fn broker_status(&self) -> (usize, usize) {
