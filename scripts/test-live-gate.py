@@ -24,7 +24,9 @@ def main():
                             '[ "$1" = info ]\n')
             stub.chmod(0o755)
         for suite, test in cases:
-            binaries = [p for p in (target / "debug/deps").glob(suite + "-*")
+            candidates = list((target / "debug/deps").glob(suite + "-*"))
+            candidates += list((target / "debug/build/mqttxchange").glob("*/out/" + suite + "-*"))
+            binaries = [p for p in candidates
                         if p.is_file() and os.access(p, os.X_OK) and p.suffix != ".d"]
             if len(binaries) != 1:
                 raise AssertionError(f"expected one {suite} binary, found {len(binaries)}")
