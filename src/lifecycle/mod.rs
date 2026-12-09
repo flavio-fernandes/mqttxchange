@@ -53,8 +53,23 @@ pub async fn serve(
     rules: &Path,
     allow_loops: bool,
     timeout: Duration,
+    options: &crate::status::Options,
 ) -> Result<(), CliError> {
     use tokio::signal::unix::{SignalKind, signal};
+    if options.status_interval.is_zero() || options.stats_interval.is_zero() {
+        return Err(
+            crate::status::Error::Policy("status and stats intervals must be positive").into(),
+        );
+    }
+    let mut server = crate::status::socket::Server::bind(options).await?;
+    if let Some(history) = crate::status::load(&options.file())? {
+        runtime.restore_history(history);
+    }
+    let mut persistence = tokio::time::interval(options.status_interval);
+    persistence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut summary = tokio::time::interval(options.stats_interval);
+    summary.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut previous = None;
     let mut hup = signal(SignalKind::hangup()).map_err(|_| CliError::Signals)?;
     let mut usr1 = signal(SignalKind::user_defined1()).map_err(|_| CliError::Signals)?;
     let mut usr2 = signal(SignalKind::user_defined2()).map_err(|_| CliError::Signals)?;
@@ -72,6 +87,19 @@ pub async fn serve(
     watchdog.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
+            Some(query) = server.next() => query.answer(runtime.router().status_report()),
+            _ = persistence.tick() => {
+                if let Err(error) = crate::status::save(&options.file(), &runtime.router().status_report()) {
+                    tracing::error!(%error, "cannot persist status snapshot");
+                }
+            }
+            _ = summary.tick() => {
+                let current = runtime.router().stats().clone();
+                if previous.as_ref() != Some(&current) {
+                    runtime.router().dump_stats();
+                    previous = Some(current);
+                }
+            }
             result = runtime.run() => result?,
             _ = hup.recv() => { reload(runtime, brokers, rules, allow_loops, timeout).await; }
             _ = usr1.recv() => runtime.router().dump_stats(),
@@ -88,6 +116,7 @@ pub async fn serve(
     notifier.send("STOPPING=1");
     runtime.shutdown(timeout).await?;
     runtime.router().dump_stats();
+    crate::status::save(&options.file(), &runtime.router().status_report())?;
     Ok(())
 }
 
@@ -101,6 +130,7 @@ pub async fn serve(
     _: &Path,
     _: bool,
     timeout: Duration,
+    _: &crate::status::Options,
 ) -> Result<(), CliError> {
     tokio::select! {
         result = runtime.run() => result?,

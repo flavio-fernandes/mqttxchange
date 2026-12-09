@@ -10,6 +10,13 @@ impl Router {
     /// identity, never by declaration order. Removed rule accounting is retained
     /// after active rows so already transformed egress entries can still drain.
     pub(crate) fn inherit(&mut self, old: &mut Self) {
+        self.boot_at = old.boot_at;
+        self.stats.history = old.stats.history.take();
+        for label in &mut self.rule_labels {
+            if !old.rule_keys.contains(&label.identity) {
+                label.state = "added".into();
+            }
+        }
         let active = self.plan.rules.len();
         let mut mapping = Vec::new();
         for (index, key) in old.rule_keys.iter().enumerate() {
@@ -19,6 +26,9 @@ impl Router {
                 .position(|k| k == key)
                 .unwrap_or_else(|| {
                     self.rule_keys.push(key.clone());
+                    let mut label = old.rule_labels[index].clone();
+                    label.state = "removed".into();
+                    self.rule_labels.push(label);
                     self.stats.rules.push(RuleStats::default());
                     self.rule_keys.len() - 1
                 });
@@ -33,6 +43,13 @@ impl Router {
         self.stats.retired_sessions = std::mem::take(&mut old.stats.retired_sessions);
         for index in 0..self.plan.sessions.len() {
             let session = &self.plan.sessions[index];
+            if let Some(mut retired) = self.stats.retired_sessions.remove(&session.key) {
+                retired.connected_since = None;
+                retired.current_queue_depth = 0;
+                retired.ingress_queue_depth = 0;
+                retired.egress_queue_depth = 0;
+                self.stats.sessions[index] = retired;
+            }
             let Some((old_index, mut gates)) = gates.remove(&session.key) else {
                 continue;
             };
@@ -92,6 +109,7 @@ impl Router {
     /// Clear live counters, preserving connection and queue gauges. Persistence
     /// consumers own their history; this never rewrites their snapshots.
     pub fn reset_stats(&mut self) {
+        self.stats.history = Some(Box::new(self.status_report()));
         self.stats.rules.fill(RuleStats::default());
         self.stats.retired_sessions.clear();
         for index in 0..self.gates.len() {
@@ -108,6 +126,12 @@ impl Router {
     /// Log every field from the same registry used by the router, including
     /// removed identities. No credentials or message payloads are included.
     pub fn dump_stats(&self) {
+        if let Ok(table) = self
+            .status_report()
+            .render(crate::status::By::Rule, false, false, false)
+        {
+            tracing::info!(%table, "status summary");
+        }
         for (index, stats) in self.stats.rules.iter().enumerate() {
             tracing::info!(rule = index, identity = %self.rule_keys[index], retired = index >= self.plan.rules.len(), counters = ?stats, "rule counters");
         }

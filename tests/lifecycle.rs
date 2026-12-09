@@ -416,6 +416,7 @@ async fn process_notifies_ready_with_down_brokers_watchdog_and_sigint_exit_zero(
         .arg(files.rules())
         .args(["--drain-timeout", "1ms"])
         .env("NOTIFY_SOCKET", &path)
+        .env("XDG_RUNTIME_DIR", files.temp.path())
         .env("WATCHDOG_USEC", "200000")
         .env_remove("WATCHDOG_PID")
         .stdout(Stdio::null())
@@ -483,6 +484,7 @@ async fn process_signals_dump_reset_bad_reload_paced_drain_and_exit_zero() {
             "100ms",
         ])
         .env_remove("NOTIFY_SOCKET")
+        .env("XDG_RUNTIME_DIR", files.temp.path())
         .env_remove("RUST_LOG")
         .stdout(Stdio::null())
         .stderr(std::fs::File::create(&log).unwrap())

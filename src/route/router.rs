@@ -24,7 +24,8 @@ mod lifecycle;
 const ERROR_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Monotonic, saturating rule counters. Timestamps are Unix milliseconds.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RuleStats {
     /// Entries discarded at a lifecycle drain deadline.
     pub dropped_drain_timeout: u64,
@@ -49,7 +50,8 @@ pub struct RuleStats {
 }
 
 /// Session counters and gauges, with independent direction depths.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SessionStats {
     /// Entries discarded at a lifecycle drain deadline (both directions).
     pub dropped_drain_timeout: u64,
@@ -80,6 +82,8 @@ pub struct SessionStats {
 /// Single accounting registry; consumers render these same numbers.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Stats {
+    /// Prior completed live intervals; no independent event updates.
+    pub(crate) history: Option<Box<crate::status::Report>>,
     /// Removed session counters, retained until an explicit live reset.
     pub retired_sessions: std::collections::BTreeMap<String, SessionStats>,
     /// Declaration-order rule counters.
@@ -244,6 +248,9 @@ struct Gates {
 /// Router compiled from one snapshot, with two independent C3 gates per session.
 /// Sessions start disconnected; mark connected only after subscriptions are ready.
 pub struct Router {
+    pub(crate) rule_labels: Vec<crate::status::RuleLabel>,
+    pub(crate) boot_at: u64,
+    pub(crate) config_loaded_at: u64,
     rule_keys: Vec<String>,
     plan: Plan,
     transforms: Vec<Transform>,
@@ -278,12 +285,28 @@ impl Router {
             .map(|r| Transform::new(r, topic_limit.unwrap_or(MQTT_TOPIC_LIMIT)))
             .collect();
         let stats = Stats {
+            history: None,
             retired_sessions: std::collections::BTreeMap::new(),
             rules: vec![RuleStats::default(); plan.rules.len()],
             sessions: vec![SessionStats::default(); plan.sessions.len()],
         };
         let topic_logs = (0..plan.rules.len()).map(|_| ErrorLog::default()).collect();
         Ok(Self {
+            boot_at: timestamp(),
+            config_loaded_at: timestamp(),
+            rule_labels: snapshot
+                .rules
+                .iter()
+                .zip(&plan.rules)
+                .map(|(rule, binding)| crate::status::RuleLabel {
+                    identity: crate::config::plan::rule_identity(rule),
+                    input: rule.input.clone(),
+                    output: rule.output.clone(),
+                    session: plan.sessions[binding.output_session].key.clone(),
+                    topic: rule.topic.clone(),
+                    state: "active".into(),
+                })
+                .collect(),
             rule_keys: snapshot
                 .rules
                 .iter()
@@ -305,6 +328,15 @@ impl Router {
     #[must_use]
     pub fn stats(&self) -> &Stats {
         &self.stats
+    }
+    /// Capture every status consumer's consistent view on the routing task.
+    #[must_use]
+    pub fn status_report(&self) -> crate::status::Report {
+        crate::status::Report::capture(self)
+    }
+    /// Restore cumulative history before routing starts; live counters stay zero.
+    pub fn restore_history(&mut self, report: crate::status::Report) {
+        self.stats.history = Some(Box::new(report));
     }
     /// The transform `drive` applies for a rule, for offline explanation.
     #[must_use]

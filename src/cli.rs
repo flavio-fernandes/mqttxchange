@@ -18,6 +18,9 @@ pub struct Cli {
     /// Offline dry run; omit for the validation flags below.
     #[command(subcommand)]
     pub command: Option<Command>,
+    /// Read-only local status and persistence settings.
+    #[command(flatten)]
+    pub status: crate::status::Options,
     /// Broker YAML path (overrides `MQTTXCHANGE_BROKERS` and search paths).
     #[arg(long, global = true)]
     pub brokers: Option<PathBuf>,
@@ -51,6 +54,8 @@ pub struct Cli {
 /// Offline dry runs: no broker is contacted and no credential is printed.
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
+    /// Inspect live counters without loading configuration or contacting brokers.
+    Status(crate::status::Args),
     /// Show what every rule would do with one hypothetical message, and why.
     Explain(ExplainArgs),
     /// Replay a file of messages through the real router on a virtual clock.
@@ -97,7 +102,7 @@ pub struct SimulateArgs {
     pub max_topic_bytes: Option<usize>,
 }
 
-fn parse_window(text: &str) -> Result<Duration, String> {
+pub(crate) fn parse_window(text: &str) -> Result<Duration, String> {
     text.parse::<Window>()
         .map(|window| window.0)
         .map_err(|error| error.to_string())
@@ -106,6 +111,9 @@ fn parse_window(text: &str) -> Result<Duration, String> {
 /// Startup errors, without untrusted configuration values.
 #[derive(Debug, thiserror::Error)]
 pub enum CliError {
+    /// Local read-only status or snapshot failure.
+    #[error(transparent)]
+    Status(#[from] crate::status::Error),
     /// No configuration was found in the documented search paths.
     #[error("{0}:1:1: configuration not found; set an explicit path or MQTTXCHANGE variable")]
     NotFound(String),
@@ -205,6 +213,14 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
         .without_time()
         .try_init()
         .map_err(|_| CliError::Logging)?;
+    if let Some(Command::Status(args)) = &cli.command {
+        #[cfg(unix)]
+        return executor()?
+            .block_on(crate::status::client(&cli.status, args))
+            .map_err(CliError::from);
+        #[cfg(not(unix))]
+        return Err(crate::status::Error::Policy("status requires Unix").into());
+    }
     let env = |name: &str| std::env::var(name).ok();
     let brokers = discover(cli.brokers, "brokers", &env, &|p| p.is_file())?;
     let rules = discover(cli.rules, "rules", &env, &|p| p.is_file())?;
@@ -258,6 +274,7 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
                 &rules,
                 cli.allow_loops,
                 cli.drain_timeout,
+                &cli.status,
             )
             .await?;
             Ok::<(), CliError>(())
@@ -293,6 +310,9 @@ fn probe(snapshot: &Snapshot) -> Result<(), CliError> {
 /// Render an `explain` or `simulate` report for a validated snapshot.
 fn dry_run(snapshot: &Snapshot, command: Command) -> Result<String, CliError> {
     match command {
+        Command::Status(_) => {
+            Err(crate::status::Error::Policy("status does not use configuration").into())
+        }
         Command::Explain(args) => {
             let qos = match args.qos {
                 0 => Qos::AtMostOnce,
