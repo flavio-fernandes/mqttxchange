@@ -8,8 +8,8 @@ use crate::{
     },
 };
 use clap::Parser;
-use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use std::{io::IsTerminal, path::PathBuf, time::Duration};
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 /// Validate an MQTT exchange configuration without contacting any broker.
 #[derive(Debug, Parser)]
@@ -206,21 +206,23 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
     } else {
         "info"
     };
-    let level = cli.log_level.unwrap_or_else(|| {
-        std::env::var("RUST_LOG").unwrap_or_else(|_| default_level.to_owned())
-    });
+    let level = cli
+        .log_level
+        .unwrap_or_else(|| std::env::var("RUST_LOG").unwrap_or_else(|_| default_level.to_owned()));
     let filter = crate::logging::filter(&level, cli.log_messages)?;
     crate::logging::set_payload_limit(cli.log_payload_limit);
     tracing_subscriber::registry()
         .with(filter)
         // Raw dependency events can contain credentials or whole packets.
-        .with(tracing_subscriber::filter::filter_fn(|meta| {
-            meta.target().starts_with("mqttxchange")
-        }))
-        .with(tracing_subscriber::fmt::layer()
-        .with_writer(std::io::stderr)
-        .with_ansi(std::io::stderr().is_terminal())
-        .without_time())
+        .with(tracing_subscriber::filter::filter_fn(
+            crate::logging::application_target,
+        ))
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(std::io::stderr)
+                .with_ansi(std::io::stderr().is_terminal())
+                .without_time(),
+        )
         .try_init()
         .map_err(|_| CliError::Logging)?;
     if let Some(Command::Status(args)) = &cli.command {

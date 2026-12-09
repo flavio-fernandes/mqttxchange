@@ -1,5 +1,8 @@
 # Configuration
 
+See [OBSERVABILITY.md](OBSERVABILITY.md) for log levels, `--log-messages`,
+payload limits and the optional HTTP health/readiness/status/metrics endpoints.
+
 ## Local status (no broker access)
 
 See [STATUS.md](STATUS.md) for the read-only Unix protocol, persistence, counter

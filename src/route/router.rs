@@ -616,7 +616,12 @@ impl Router {
                         rule,
                         session,
                     });
-                    crate::logging::message(&self.plan.sessions[session], &[rule], "out", &event.message);
+                    crate::logging::message(
+                        &self.plan.sessions[session],
+                        &[rule],
+                        "out",
+                        &event.message,
+                    );
                 }
                 Poll::Ready(Err(error)) => {
                     self.stats.rules[rule].publish_errors =

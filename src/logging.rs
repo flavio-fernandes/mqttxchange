@@ -5,6 +5,12 @@ use tracing_subscriber::EnvFilter;
 
 static PAYLOAD_LIMIT: AtomicUsize = AtomicUsize::new(256);
 
+/// Admit application events only, never dependency packet or TLS internals.
+#[must_use]
+pub fn application_target(meta: &tracing::Metadata<'_>) -> bool {
+    meta.target() == "mqttxchange" || meta.target().starts_with("mqttxchange::")
+}
+
 /// Construct the CLI filter. Message convenience mode leaves other targets at info.
 /// # Errors
 /// Invalid filter syntax.
@@ -29,7 +35,10 @@ pub(crate) fn message(session: &Session, rules: &[usize], dir: &str, message: &M
         "publish accepted by transport"
     };
     if tracing::enabled!(target: "mqttxchange::messages", tracing::Level::TRACE) {
-        let end = message.payload.len().min(PAYLOAD_LIMIT.load(Ordering::Relaxed));
+        let end = message
+            .payload
+            .len()
+            .min(PAYLOAD_LIMIT.load(Ordering::Relaxed));
         // Debug formatting escapes newlines/control bytes: one event, one line.
         tracing::trace!(target: "mqttxchange::messages", broker = %session.broker,
             session = %session.key, dir, topic = ?message.topic, bytes = message.payload.len(),

@@ -244,7 +244,14 @@ impl MqttSession {
                 .last_log
                 .is_none_or(|last| now.duration_since(last) >= Duration::from_secs(60))
         {
-            if matches!(kind, "auth-failure" | "tls-failure" | "subscription-denied-or-downgraded" | "invalid-topic" | "refused") {
+            if matches!(
+                kind,
+                "auth-failure"
+                    | "tls-failure"
+                    | "subscription-denied-or-downgraded"
+                    | "invalid-topic"
+                    | "refused"
+            ) {
                 tracing::error!(broker = %self.broker, session = %self.session, state = kind, reason, suppressed = self.suppressed, "MQTT rejected; check credentials, TLS and broker policy; retrying with backoff");
             } else if self.failure.is_some() {
                 tracing::warn!(broker = %self.broker, session = %self.session, state = kind, reason, suppressed = self.suppressed, "MQTT remains unavailable; retrying with backoff");
