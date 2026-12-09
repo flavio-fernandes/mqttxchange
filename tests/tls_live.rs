@@ -1,6 +1,6 @@
 //! TLS against a real `eclipse-mosquitto:2`, with a CA, server and client
-//! certificates generated at test time. Skips cleanly without podman/docker;
-//! `MQTTX_REQUIRE_LIVE=1` (scripts/live-smoke.sh) turns the skip into a failure.
+//! certificates generated at test time. Opt in with `MQTTX_REQUIRE_LIVE=1`
+//! (scripts/live-smoke.sh); otherwise skip without probing a container engine.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use mqttxchange::{
     config::{Snapshot, plan::Plan},
@@ -21,6 +21,8 @@ use std::{
 };
 use tokio::time::Instant;
 
+#[path = "support/live.rs"]
+mod live;
 #[path = "support/log_capture.rs"]
 mod log_capture;
 #[path = "support/pki.rs"]
@@ -54,24 +56,7 @@ fn free_port() -> u16 {
 }
 
 fn broker(test: &str) -> Option<Broker> {
-    let engine = ["podman", "docker"].into_iter().find(|e| {
-        Command::new(e)
-            .arg("info")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-    });
-    let Some(engine) = engine else {
-        assert!(
-            std::env::var_os("MQTTX_REQUIRE_LIVE").is_none(),
-            "live TLS test required but no container engine"
-        );
-        println!(
-            "SKIP {test}: no usable podman/docker engine; run scripts/live-smoke.sh on a container host"
-        );
-        return None;
-    };
+    let engine = live::engine(test)?;
     let dir = tempfile::tempdir().unwrap();
     {
         use std::os::unix::fs::PermissionsExt;

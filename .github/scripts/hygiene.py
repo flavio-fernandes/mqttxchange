@@ -32,14 +32,27 @@ ASSIGNMENT = re.compile(
 )
 URL_AUTH = re.compile(r"[a-z][a-z0-9+.-]*://[^\s/:]+:([^\s/@]+)@", re.I)
 # Exact placeholder values only, never a file-wide or line-wide suppression.
-PLACEHOLDERS = {"example-password", "placeholder-password", "your-password-here", "change-me-please"}
+PLACEHOLDERS = {
+    "example-password", "placeholder-password", "your-password-here", "change-me-please",
+    # README's raw-file teaching example (including the two incorrect wrappers).
+    "example-not-a-real-password",
+}
+# This exact, complete expression generates a new credential at runtime. Do not
+# exempt a path, line, constructor prefix, or arbitrary Rust expression: changing
+# the generator to a literal must restore the finding, even on this same line.
+RUNTIME_VALUES = {
+    "tests/lifecycle.rs": re.compile(
+        r'Some\(mqttxchange::config::secret::Secret::new\(format!\(\s*'
+        r'"\{:x\}",\s*rand::random::<u128>\(\)\s*\)\)\);'
+    ),
+}
 
 
 def literal_credential(value):
     return value not in PLACEHOLDERS and not value.startswith("file:")
 
 
-def findings(text):
+def findings(text, path=""):
     for match in IPV4.finditer(text):
         try:
             address = ipaddress.ip_address(match.group())
@@ -52,6 +65,9 @@ def findings(text):
             yield match.start(), label
     for match in ASSIGNMENT.finditer(text):
         value = match.group(1)
+        runtime = RUNTIME_VALUES.get(path)
+        if runtime is not None and runtime.match(text, match.start(1)):
+            continue
         if literal_credential(value):
             yield match.start(), "credential-assignment"
     for match in URL_AUTH.finditer(text):
@@ -74,7 +90,7 @@ def main():
             failed = True
             continue
         text = data.decode("utf-8", errors="replace")
-        for offset, category in findings(text):
+        for offset, category in findings(text, relative):
             line = text.count("\n", 0, offset) + 1
             print(f"hygiene: FAIL {ascii(relative)}:{line}: {category} (value withheld)")
             failed = True
