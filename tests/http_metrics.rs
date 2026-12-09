@@ -169,7 +169,7 @@ async fn http_is_bounded_read_only_and_owner_coupled() {
         .await
         .unwrap()
         .unwrap();
-    assert!(bytes.is_empty());
+    assert_eq!(bytes, [] as [u8; 0]);
     drop(server);
     tokio::task::yield_now().await;
     assert!(TcpStream::connect(address).await.is_err());

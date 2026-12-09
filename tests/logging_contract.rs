@@ -71,10 +71,10 @@ async fn reject_wrong_password(config: &Snapshot) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut broker = config.brokers[0].clone();
     broker.host = "127.0.0.1".into();
-    let plan = mqttxchange::config::plan::Plan::build(config, "test").unwrap();
-    let mut session = plan.sessions[0].clone();
+    let mut plan = mqttxchange::config::plan::Plan::build(config, "test").unwrap();
+    let session = &mut plan.sessions[0];
     session.endpoint = (broker.host.clone(), listener.local_addr().unwrap().port());
-    let mut transport = MqttSession::new(&broker, &session).unwrap();
+    let mut transport = MqttSession::new(&broker, session).unwrap();
     let reject = async {
         let (mut stream, _) = listener.accept().await.unwrap();
         assert_eq!(stream.read_u8().await.unwrap(), 0x10); // MQTT CONNECT
