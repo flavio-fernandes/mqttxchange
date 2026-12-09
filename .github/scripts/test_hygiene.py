@@ -69,7 +69,7 @@ class HygieneTests(unittest.TestCase):
 
     def test_runtime_exception_requires_path_and_complete_generator(self):
         prefix = "next.brokers[1].password = "
-        constructor = "Some(mqttxchange::config::secret::Secret::new("
+        constructor = "Some(mqttxchange::config::secret::" + "Secret::new("
         generator = 'format!(\n        "{:x}",\n        rand::random::<u128>()\n    )'
         expression = prefix + constructor + generator + "));"
         self.assertFalse(list(hygiene.findings(expression, "tests/lifecycle.rs")))

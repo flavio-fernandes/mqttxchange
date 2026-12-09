@@ -43,7 +43,8 @@ PLACEHOLDERS = {
 RUNTIME_VALUES = {
     "tests/lifecycle.rs": re.compile(
         r'(?m)^[ \t]*next\.brokers\[1\]\.password = '
-        r'Some\(mqttxchange::config::secret::Secret::new\(format!\(\s*'
+        r'Some\(mqttxchange::config::secret::'
+        r'Secret::new\(format!\(\s*'
         r'"\{:x\}",\s*rand::random::<u128>\(\)\s*\)\)\);'
     ),
 }
