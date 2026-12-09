@@ -269,12 +269,14 @@ async fn authentication_failures_are_redacted_and_rate_limited() {
         tokio::time::resume();
     }
     server.await.unwrap();
-    assert_eq!(capture.lines("MQTT unavailable").len(), 1);
+    let rejected = capture.lines("MQTT rejected");
+    assert_eq!(rejected.len(), 1);
+    assert!(rejected[0].contains("ERROR"));
     let lines = capture.lines("").join("\n");
     assert!(lines.contains("auth=\"user:<redacted>\""));
     assert!(!lines.contains(&username));
     assert!(!lines.contains(&password));
-    println!("authentication: 4 real CONNACK rejections, 1 warning, credentials absent at TRACE");
+    println!("authentication: 4 real CONNACK rejections, 1 error, credentials absent at TRACE");
 }
 
 struct Brokers {
