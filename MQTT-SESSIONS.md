@@ -59,15 +59,22 @@ server and client certificates generated at test time (never committed): server
 TLS with `ca_file` and a message across the bridge, mutual TLS (and rejection
 without the certificate), a wrong CA failing within milliseconds as
 `tls-failure reason=certificate-unknown-issuer`, and `insecure_skip_verify`
-warning on each of three connects. Without podman/docker those tests print
-`SKIP`; `scripts/live-smoke.sh` runs them with `MQTTX_REQUIRE_LIVE=1`.
+warning on each of three connects. These tests are opt-in: unless
+`MQTTX_REQUIRE_LIVE=1` is set, they print `SKIP` with the reason and do not even
+probe podman/docker. `scripts/live-smoke.sh` sets that variable; an unusable
+engine is then a failure, never a silent skip.
 
 ## Verification
 
 `scripts/ci-local.sh all` includes paused-clock backoff tests, actual rumqttc over
 loopback sockets with a broker fixture withholding acknowledgements, and a live
-smoke test. Without a usable container engine the smoke test prints an explicit
-SKIP; the ordinary unit suite still runs. On the container host, after building,
+smoke test. Live tests skip by default even if an engine is installed (as on CI);
+use `cargo test --locked --all-features -- --nocapture` to see the skip reasons.
+The ordinary hermetic suite still runs. After building, run
+`python3 scripts/test-live-gate.py` (optionally passing a target directory) to
+prove compiled tests skip without probing an available fake engine unless opted
+in, and fail rather than skip when an opted-in engine cannot start containers.
+On the container host, after building,
 run `bash scripts/live-smoke.sh` to require the live result. It launches two
 `docker.io/library/eclipse-mosquitto:2` containers and forwards six messages through
 the real router, covering QoS 0/1/2 with RETAIN true and false. Test containers are

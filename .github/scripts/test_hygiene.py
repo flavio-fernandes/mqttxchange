@@ -50,6 +50,58 @@ class HygieneTests(unittest.TestCase):
             with self.subTest(sample=sample):
                 self.assertFalse(list(hygiene.findings(sample)))
 
+    def test_readme_examples_allow_only_the_exact_placeholder(self):
+        placeholder = "example-not-a-real-password"
+        canary = "synthetic-" + "literal-credential"
+        templates = (
+            "For the deliberately non-secret example `MQTTX_CLOUD_PW={}`",
+            "- `password={}` or YAML `password: {}`",
+        )
+        for template in templates:
+            with self.subTest(template=template):
+                clean = template.format(placeholder, placeholder)
+                self.assertFalse(list(hygiene.findings(clean, "README.md")))
+                for literal in (canary, placeholder + "-but-not-a-placeholder"):
+                    planted = template.format(literal, literal)
+                    self.assertTrue(list(hygiene.findings(planted, "README.md")))
+                # An allowed example must not exempt a second assignment on the line.
+                self.assertTrue(list(hygiene.findings(clean + " password=" + canary, "README.md")))
+
+    def test_runtime_exception_requires_path_and_complete_generator(self):
+        prefix = "next.brokers[1].password = "
+        constructor = "Some(mqttxchange::config::secret::" + "Secret::new("
+        generator = 'format!(\n        "{:x}",\n        rand::random::<u128>()\n    )'
+        expression = prefix + constructor + generator + "));"
+        self.assertFalse(list(hygiene.findings(expression, "tests/lifecycle.rs")))
+        self.assertTrue(list(hygiene.findings(expression, "other.rs")))
+        canary = "synthetic-" + "literal-credential"
+        for replacement in ('"' + canary + '"', 'format!("' + canary + '")'):
+            planted = prefix + constructor + replacement + "));"
+            self.assertTrue(list(hygiene.findings(planted, "tests/lifecycle.rs")))
+        self.assertTrue(list(hygiene.findings(prefix + '"' + canary + '";', "tests/lifecycle.rs")))
+
+    def test_readme_cli_planted_literal_red_green(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q", directory], check=True)
+            file = root / "README.md"
+            prefix = "For the deliberately non-secret example `MQTTX_CLOUD_PW="
+            file.write_text(prefix + "example-not-a-real-password`\n")
+            subprocess.run(["git", "add", "README.md"], cwd=root, check=True)
+            def run():
+                result = subprocess.run([sys.executable, str(SCRIPT)], cwd=root, text=True, capture_output=True)
+                print(result.stdout, end="")
+                return result
+            self.assertEqual(run().returncode, 0)
+            canary = "synthetic-" + "literal-credential"
+            file.write_text(prefix + canary + "`\n")
+            result = run()
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("'README.md':1: credential-assignment", result.stdout)
+            self.assertNotIn(canary, result.stdout)
+            file.write_text(prefix + "example-not-a-real-password`\n")
+            self.assertEqual(run().returncode, 0)
+
     def test_tracked_tree_red_green_and_no_value_disclosure(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -292,25 +292,11 @@ impl Drop for Brokers {
         }
     }
 }
+#[path = "support/live.rs"]
+mod live;
+
 fn brokers() -> Option<(Brokers, u16, u16)> {
-    let engine = ["podman", "docker"].into_iter().find(|e| {
-        Command::new(e)
-            .arg("info")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-    });
-    let Some(engine) = engine else {
-        assert!(
-            std::env::var_os("MQTTX_REQUIRE_LIVE").is_none(),
-            "live smoke required but no container engine"
-        );
-        println!(
-            "SKIP live_two_brokers: no usable podman/docker engine; run scripts/live-smoke.sh on a container host"
-        );
-        return None;
-    };
+    let engine = live::engine("live_two_brokers")?;
     let mut guard = Brokers {
         engine: engine.into(),
         names: Vec::new(),
