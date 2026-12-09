@@ -138,6 +138,14 @@ async fn handle(mut stream: UnixStream, send: mpsc::Sender<Query>) -> Result<(),
         }
         if bytes.len() == LIMIT {
             stream.write_all(b"ERR request too large\n").await?;
+            // Send EOF before closing with unread input, otherwise Unix sockets
+            // can reset the reader and discard its buffered error response.
+            stream.shutdown().await?;
+            for _ in 0..LIMIT {
+                if stream.read_u8().await? == b'\n' {
+                    break;
+                }
+            }
             return Ok(());
         }
         bytes.push(byte);
