@@ -42,6 +42,7 @@ PLACEHOLDERS = {
 # the generator to a literal must restore the finding, even on this same line.
 RUNTIME_VALUES = {
     "tests/lifecycle.rs": re.compile(
+        r'(?m)^[ \t]*next\.brokers\[1\]\.password = '
         r'Some\(mqttxchange::config::secret::Secret::new\(format!\(\s*'
         r'"\{:x\}",\s*rand::random::<u128>\(\)\s*\)\)\);'
     ),
@@ -63,10 +64,13 @@ def findings(text, path=""):
     for pattern, label in ((HOST, "private-hostname"), (PEM, "private-key"), (TOKENS, "credential-token")):
         for match in pattern.finditer(text):
             yield match.start(), label
+    runtime = RUNTIME_VALUES.get(path)
+    runtime_spans = [match.span() for match in runtime.finditer(text)] if runtime else []
     for match in ASSIGNMENT.finditer(text):
         value = match.group(1)
-        runtime = RUNTIME_VALUES.get(path)
-        if runtime is not None and runtime.match(text, match.start(1)):
+        # The generic detector also sees Rust's secret::Secret namespace as a
+        # colon assignment. Exempt only matches inside the complete audited RHS.
+        if any(start <= match.start() and match.end() <= end for start, end in runtime_spans):
             continue
         if literal_credential(value):
             yield match.start(), "credential-assignment"
