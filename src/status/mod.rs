@@ -1,5 +1,7 @@
 //! Credential-free views of the router's single registry, with restart history.
 mod file;
+#[cfg(feature = "http-metrics")]
+pub mod http;
 mod render;
 #[cfg(unix)]
 pub mod socket;
@@ -58,6 +60,10 @@ pub struct Args {
 /// Service and client paths; numeric IDs avoid account database lookups.
 #[derive(Debug, Clone, clap::Args)]
 pub struct Options {
+    /// Optional read-only HTTP address; no listener is opened unless supplied.
+    #[cfg(feature = "http-metrics")]
+    #[arg(long)]
+    pub metrics_listen: Option<std::net::SocketAddr>,
     /// Filesystem Unix socket, never TCP or abstract.
     #[arg(long, global = true, default_value_os_t = default_socket())]
     pub status_socket: PathBuf,

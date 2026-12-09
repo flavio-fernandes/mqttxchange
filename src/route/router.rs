@@ -428,7 +428,7 @@ impl Router {
             .filter(|r| r.input_session == session && matches(&r.filter, &message.topic))
             .map(|r| r.rule_index)
             .collect();
-        tracing::debug!(target: "mqttxchange::messages", broker = %self.plan.sessions[session].broker, session = %self.plan.sessions[session].key, dir = "in", topic = %message.topic, bytes = message.payload.len(), qos = ?message.qos, retain = message.retain, matched_rules = ?rules, "message received; matching rules selected");
+        crate::logging::message(&self.plan.sessions[session], &rules, "in", &message);
         for &rule in &rules {
             self.stats.rules[rule].matched = self.stats.rules[rule].matched.saturating_add(1);
         }
@@ -530,7 +530,7 @@ impl Router {
                                 [rule]
                                 .retained_prefix_suppressed
                                 .saturating_add(1);
-                            tracing::debug!(broker = %self.plan.sessions[output].broker, session = %self.plan.sessions[output].key, rule, dir = "out", topic = %transformed.message.topic, bytes = 0, "retained delete; payload prefix suppressed");
+                            tracing::trace!(broker = %self.plan.sessions[output].broker, session = %self.plan.sessions[output].key, rule, dir = "out", topic = ?transformed.message.topic, bytes = 0, "retained delete; payload prefix suppressed");
                         }
                         let evicted = self.gates[output].output.queue.push(Event {
                             id: event.id,
@@ -616,7 +616,7 @@ impl Router {
                         rule,
                         session,
                     });
-                    tracing::debug!(target: "mqttxchange::messages", broker = %self.plan.sessions[session].broker, session = %self.plan.sessions[session].key, rule, dir = "out", topic = %event.message.topic, bytes = event.message.payload.len(), qos = ?event.message.qos, retain = event.message.retain, "publish accepted by transport");
+                    crate::logging::message(&self.plan.sessions[session], &[rule], "out", &event.message);
                 }
                 Poll::Ready(Err(error)) => {
                     self.stats.rules[rule].publish_errors =

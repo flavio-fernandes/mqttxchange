@@ -37,7 +37,7 @@ fn message_levels_and_file_credentials_are_safe() {
     tracing_subscriber::registry().with(filter).with(tracing_subscriber::fmt::layer()
         .with_writer(move || writer.clone()).with_ansi(false).without_time()).init();
     for level in ["off", "error", "warn", "info", "debug", "trace"] {
-        reload.reload(EnvFilter::new(level)).unwrap();
+        reload.reload(mqttxchange::logging::filter(level, false).unwrap()).unwrap();
         capture.0.lock().unwrap().clear();
         let mut router = Router::new(&config, "test", None).unwrap();
         for (i, session) in router.plan().sessions.iter().enumerate() {
@@ -51,6 +51,7 @@ fn message_levels_and_file_credentials_are_safe() {
         let mut b = FakeEgress::recording();
         router.drive(&mut [&mut a as &mut dyn Egress, &mut b], &mut Context::from_waker(Waker::noop())).unwrap();
         router.dump_stats();
+        tracing::debug!(target: "mqttxchange::internal", "internal debug probe");
         let output = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
         assert!(!output.contains(&secret), "credential escaped at {level}");
         assert_eq!(output.contains("message received"), matches!(level, "debug" | "trace"));
@@ -62,4 +63,13 @@ fn message_levels_and_file_credentials_are_safe() {
             }
         }
     }
+    reload.reload(mqttxchange::logging::filter("trace", true).unwrap()).unwrap();
+    capture.0.lock().unwrap().clear();
+    tracing::debug!(target: "mqttxchange::messages", "message-only probe");
+    tracing::debug!(target: "mqttxchange::internal", "internal-only probe");
+    tracing::info!(target: "mqttxchange::internal", "lifecycle probe");
+    tracing::trace!(target: "mqttxchange::messages", "trace-only probe");
+    let output = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
+    assert!(output.contains("message-only probe") && output.contains("lifecycle probe"));
+    assert!(!output.contains("internal-only probe") && !output.contains("trace-only probe"));
 }

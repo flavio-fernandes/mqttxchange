@@ -130,7 +130,7 @@ impl Router {
             .status_report()
             .render(crate::status::By::Rule, false, false, false)
         {
-            tracing::info!(%table, "status summary");
+            tracing::info!(?table, "status summary");
         }
         for (index, stats) in self.stats.rules.iter().enumerate() {
             tracing::info!(rule = index, identity = %self.rule_keys[index], retired = index >= self.plan.rules.len(), counters = ?stats, "rule counters");

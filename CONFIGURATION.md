@@ -25,7 +25,7 @@ prints one line per broker, e.g.
 (DNS, refused or reset) or `refused` (any other CONNACK refusal); a summary line
 follows. It exits 1 unless every broker accepted the connection and never
 prints a credential. It answers "is my password right?", which `--check` cannot. Omitting both
-reports that the network runtime is not implemented. A check also prints the
+starts the network runtime. A check also prints the
 resolved session count as `sessions: N` after its provenance report.
 
 Each path is selected independently: explicit flag, then `MQTTXCHANGE_BROKERS` or
@@ -323,7 +323,7 @@ mqttxchange --brokers brokers.yaml --rules rules.yaml simulate --input traffic.t
 
 ## Current event inventory
 
-* `info`: `configuration validated; offline check complete`, with broker/rule counts.
+* `info`: `configuration validated`, with version and broker/rule/session counts.
 * `warn`: `configuration warning; startup permitted`, with a positioned diagnostic.
 * Errors: the CLI prints a single `error:` diagnostic and exits 1.
 
@@ -332,8 +332,8 @@ mqttxchange --brokers brokers.yaml --rules rules.yaml simulate --input traffic.t
 * `warn`: configuration warning diagnostics include `loop check incomplete` and
   `LOOP PROTECTION DISABLED` when applicable.
 
-Structured tracing events include only applicable fields. There are no message
-payloads or credential values at any logging level. A check emits lifecycle events
+Structured tracing events include only applicable fields. Credentials are never
+logged; payloads appear only at explicit trace level. A check emits lifecycle events
 once and terminates. Library routing events and counters are documented below.
 
 ## Contributor verification
@@ -413,7 +413,7 @@ New event inventory:
   with broker, session, direction, concrete topic, byte length, QoS, retain and
   matching rule indices (empty means no match); `publish accepted by transport`
   with the same fields and the single producing rule. No payload contents.
-* `debug`: `retained delete; payload prefix suppressed`, with destination broker,
+* `trace`: `retained delete; payload prefix suppressed`, with destination broker,
   session, rule, direction, rewritten topic and zero payload bytes.
 * `error`: `rewritten topic too long; dropped, shorten topic_prefix or remove the
   routing cycle`, with broker, session, rule, direction, resulting topic bytes,
