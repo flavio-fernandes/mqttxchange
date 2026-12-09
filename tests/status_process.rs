@@ -152,6 +152,7 @@ fn cli(dir: &Path, args: &[&str]) -> String {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // One ordered process lifecycle, with cleanup guards.
 async fn real_cli_snapshot_restart_watch_and_read_only_proof() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
