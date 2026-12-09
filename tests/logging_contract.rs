@@ -68,9 +68,7 @@ fn route(config: &Snapshot, payload: &[u8]) {
 }
 
 async fn reject_wrong_password(config: &Snapshot) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut broker = config.brokers[0].clone();
     broker.host = "127.0.0.1".into();
     let plan = mqttxchange::config::plan::Plan::build(config, "test").unwrap();
@@ -171,7 +169,11 @@ fn message_levels_and_file_credentials_are_safe() {
                 assert!(line.contains(field), "missing {field}: {line}");
             }
         }
-        assert!(!output.lines().any(|l| l.starts_with("RULE ") || l.starts_with("TOTAL ")));
+        assert!(
+            !output
+                .lines()
+                .any(|l| l.starts_with("RULE ") || l.starts_with("TOTAL "))
+        );
     }
     mqttxchange::logging::set_payload_limit(3);
     capture.0.lock().unwrap().clear();
