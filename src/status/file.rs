@@ -20,12 +20,11 @@ pub fn load(path: &Path) -> Result<Option<Report>, Error> {
     };
     let mut bytes = Vec::new();
     file.take(MAX_SNAPSHOT + 1).read_to_end(&mut bytes)?;
-    match decode(&bytes) {
-        Ok(report) => Ok(Some(report)),
-        Err(_) => {
-            tracing::warn!("status snapshot corrupt, truncated, oversized or unsupported; ignored");
-            Ok(None)
-        }
+    if let Ok(report) = decode(&bytes) {
+        Ok(Some(report))
+    } else {
+        tracing::warn!("status snapshot corrupt, truncated, oversized or unsupported; ignored");
+        Ok(None)
     }
 }
 pub(crate) fn decode(bytes: &[u8]) -> Result<Report, Error> {
