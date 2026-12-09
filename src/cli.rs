@@ -215,7 +215,9 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
         .map_err(|_| CliError::Logging)?;
     if let Some(Command::Status(args)) = &cli.command {
         #[cfg(unix)]
-        return executor()?.block_on(crate::status::client(&cli.status, args)).map_err(CliError::from);
+        return executor()?
+            .block_on(crate::status::client(&cli.status, args))
+            .map_err(CliError::from);
         #[cfg(not(unix))]
         return Err(crate::status::Error::Policy("status requires Unix").into());
     }
@@ -308,7 +310,9 @@ fn probe(snapshot: &Snapshot) -> Result<(), CliError> {
 /// Render an `explain` or `simulate` report for a validated snapshot.
 fn dry_run(snapshot: &Snapshot, command: Command) -> Result<String, CliError> {
     match command {
-        Command::Status(_) => Err(crate::status::Error::Policy("status does not use configuration").into()),
+        Command::Status(_) => {
+            Err(crate::status::Error::Policy("status does not use configuration").into())
+        }
         Command::Explain(args) => {
             let qos = match args.qos {
                 0 => Qos::AtMostOnce,

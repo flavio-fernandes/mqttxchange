@@ -126,7 +126,10 @@ impl Router {
     /// Log every field from the same registry used by the router, including
     /// removed identities. No credentials or message payloads are included.
     pub fn dump_stats(&self) {
-        if let Ok(table) = self.status_report().render(crate::status::By::Rule, false, false, false) {
+        if let Ok(table) = self
+            .status_report()
+            .render(crate::status::By::Rule, false, false, false)
+        {
             tracing::info!(%table, "status summary");
         }
         for (index, stats) in self.stats.rules.iter().enumerate() {

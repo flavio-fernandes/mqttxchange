@@ -3,10 +3,14 @@ mod file;
 mod render;
 #[cfg(unix)]
 pub mod socket;
-pub use file::{load, save};
 use crate::route::router::{Router, RuleStats, SessionStats};
+pub use file::{load, save};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::PathBuf, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 /// Status failures deliberately omit untrusted file contents and request text.
 #[derive(Debug, thiserror::Error)]
@@ -80,17 +84,22 @@ impl Options {
     /// Effective snapshot path.
     #[must_use]
     pub fn file(&self) -> PathBuf {
-        self.status_file.clone().unwrap_or_else(|| self.status_socket.with_file_name("status.yaml"))
+        self.status_file
+            .clone()
+            .unwrap_or_else(|| self.status_socket.with_file_name("status.yaml"))
     }
 }
 fn default_socket() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR").map_or_else(|| PathBuf::from("/run"), PathBuf::from)
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map_or_else(|| PathBuf::from("/run"), PathBuf::from)
         .join("mqttxchange/status.sock")
 }
 /// Unix milliseconds, saturating on unrepresentable times.
 #[must_use]
 pub fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 /// Safe rule labels, deliberately excluding payload prefixes and credentials.
@@ -158,35 +167,113 @@ pub struct Report {
 impl Report {
     pub(crate) fn capture(router: &Router) -> Self {
         let stats = router.stats();
-        let mut rules: BTreeMap<_, _> = stats.history.as_ref().map_or_else(BTreeMap::new, |h| h.rules.iter().cloned().map(|mut row| {
-            row.since_boot = RuleStats::default(); row.label.state = "removed".into(); (row.label.identity.clone(), row)
-        }).collect());
+        let mut rules: BTreeMap<_, _> = stats.history.as_ref().map_or_else(BTreeMap::new, |h| {
+            h.rules
+                .iter()
+                .cloned()
+                .map(|mut row| {
+                    row.since_boot = RuleStats::default();
+                    row.label.state = "removed".into();
+                    (row.label.identity.clone(), row)
+                })
+                .collect()
+        });
         for (label, live) in router.rule_labels.iter().zip(&stats.rules) {
-            let base = rules.get(&label.identity).map_or_else(RuleStats::default, |r| r.all_time.clone());
-            rules.insert(label.identity.clone(), RuleRow { label: label.clone(), since_boot: live.clone(), all_time: base.plus(live) });
+            let base = rules
+                .get(&label.identity)
+                .map_or_else(RuleStats::default, |r| r.all_time.clone());
+            rules.insert(
+                label.identity.clone(),
+                RuleRow {
+                    label: label.clone(),
+                    since_boot: live.clone(),
+                    all_time: base.plus(live),
+                },
+            );
         }
-        let mut sessions: BTreeMap<_, _> = stats.history.as_ref().map_or_else(BTreeMap::new, |h| h.sessions.iter().cloned().map(|mut row| {
-            row.since_boot = SessionStats::default(); row.all_time.clear_gauges(); row.removed = true; (row.identity.clone(), row)
-        }).collect());
-        for (identity, broker, removed, live) in router.plan().sessions.iter().zip(&stats.sessions).map(|(s,v)| (s.key.clone(), s.broker.clone(), false, v)).chain(stats.retired_sessions.iter().map(|(k,v)| (k.clone(), k.split('/').next().unwrap_or(k).to_owned(), true, v))) {
-            let base = sessions.get(&identity).map_or_else(SessionStats::default, |r| r.all_time.clone());
-            sessions.insert(identity.clone(), SessionRow {identity, broker, removed, since_boot: live.clone(), all_time: base.plus(live)});
+        let mut sessions: BTreeMap<_, _> = stats.history.as_ref().map_or_else(BTreeMap::new, |h| {
+            h.sessions
+                .iter()
+                .cloned()
+                .map(|mut row| {
+                    row.since_boot = SessionStats::default();
+                    row.all_time.clear_gauges();
+                    row.removed = true;
+                    (row.identity.clone(), row)
+                })
+                .collect()
+        });
+        for (identity, broker, removed, live) in router
+            .plan()
+            .sessions
+            .iter()
+            .zip(&stats.sessions)
+            .map(|(s, v)| (s.key.clone(), s.broker.clone(), false, v))
+            .chain(stats.retired_sessions.iter().map(|(k, v)| {
+                (
+                    k.clone(),
+                    k.split('/').next().unwrap_or(k).to_owned(),
+                    true,
+                    v,
+                )
+            }))
+        {
+            let base = sessions
+                .get(&identity)
+                .map_or_else(SessionStats::default, |r| r.all_time.clone());
+            sessions.insert(
+                identity.clone(),
+                SessionRow {
+                    identity,
+                    broker,
+                    removed,
+                    since_boot: live.clone(),
+                    all_time: base.plus(live),
+                },
+            );
         }
-        Self { schema: 1, captured_at: now(), boot_at: router.boot_at, config_loaded_at: router.config_loaded_at, rules: rules.into_values().collect(), sessions: sessions.into_values().collect(), complete: true }
+        Self {
+            schema: 1,
+            captured_at: now(),
+            boot_at: router.boot_at,
+            config_loaded_at: router.config_loaded_at,
+            rules: rules.into_values().collect(),
+            sessions: sessions.into_values().collect(),
+            complete: true,
+        }
     }
     /// Saturating sum of exactly the rule rows included in this view.
     #[must_use]
     pub fn totals(&self) -> (RuleStats, RuleStats) {
-        self.rules.iter().fold((RuleStats::default(), RuleStats::default()), |(live, all), r| (live.plus(&r.since_boot), all.plus(&r.all_time)))
+        self.rules.iter().fold(
+            (RuleStats::default(), RuleStats::default()),
+            |(live, all), r| (live.plus(&r.since_boot), all.plus(&r.all_time)),
+        )
     }
     /// Group the same rule rows without counting both ends of a delivery.
     #[must_use]
     pub fn grouped(&self, by: By) -> Vec<RuleRow> {
-        if matches!(by, By::Rule) { return self.rules.clone(); }
+        if matches!(by, By::Rule) {
+            return self.rules.clone();
+        }
         let mut rows: BTreeMap<String, RuleRow> = BTreeMap::new();
         for row in &self.rules {
-            let key = match by { By::Broker => &row.label.output, _ => &row.label.session };
-            let entry = rows.entry(key.clone()).or_insert_with(|| RuleRow {label: RuleLabel { identity: key.clone(), input: String::new(), output: key.clone(), session: key.clone(), topic: String::new(), state: "group".into() }, since_boot: RuleStats::default(), all_time: RuleStats::default()});
+            let key = match by {
+                By::Broker => &row.label.output,
+                _ => &row.label.session,
+            };
+            let entry = rows.entry(key.clone()).or_insert_with(|| RuleRow {
+                label: RuleLabel {
+                    identity: key.clone(),
+                    input: String::new(),
+                    output: key.clone(),
+                    session: key.clone(),
+                    topic: String::new(),
+                    state: "group".into(),
+                },
+                since_boot: RuleStats::default(),
+                all_time: RuleStats::default(),
+            });
             entry.since_boot = entry.since_boot.plus(&row.since_boot);
             entry.all_time = entry.all_time.plus(&row.all_time);
         }
@@ -200,21 +287,55 @@ impl RuleStats {
         Self {
             matched: self.matched.saturating_add(other.matched),
             forwarded: self.forwarded.saturating_add(other.forwarded),
-            throttled_delayed: self.throttled_delayed.saturating_add(other.throttled_delayed),
-            dropped_queue_full: self.dropped_queue_full.saturating_add(other.dropped_queue_full),
+            throttled_delayed: self
+                .throttled_delayed
+                .saturating_add(other.throttled_delayed),
+            dropped_queue_full: self
+                .dropped_queue_full
+                .saturating_add(other.dropped_queue_full),
             publish_errors: self.publish_errors.saturating_add(other.publish_errors),
-            dropped_drain_timeout: self.dropped_drain_timeout.saturating_add(other.dropped_drain_timeout),
-            dropped_topic_too_long: self.dropped_topic_too_long.saturating_add(other.dropped_topic_too_long),
-            retained_prefix_suppressed: self.retained_prefix_suppressed.saturating_add(other.retained_prefix_suppressed),
+            dropped_drain_timeout: self
+                .dropped_drain_timeout
+                .saturating_add(other.dropped_drain_timeout),
+            dropped_topic_too_long: self
+                .dropped_topic_too_long
+                .saturating_add(other.dropped_topic_too_long),
+            retained_prefix_suppressed: self
+                .retained_prefix_suppressed
+                .saturating_add(other.retained_prefix_suppressed),
             last_forwarded_at: self.last_forwarded_at.max(other.last_forwarded_at),
             last_drop_at: self.last_drop_at.max(other.last_drop_at),
         }
     }
 }
 impl SessionStats {
-    fn clear_gauges(&mut self) { self.current_queue_depth = 0; self.ingress_queue_depth = 0; self.egress_queue_depth = 0; self.connected_since = None; }
+    fn clear_gauges(&mut self) {
+        self.current_queue_depth = 0;
+        self.ingress_queue_depth = 0;
+        self.egress_queue_depth = 0;
+        self.connected_since = None;
+    }
     fn plus(&self, other: &Self) -> Self {
-        Self { received: self.received.saturating_add(other.received), published: self.published.saturating_add(other.published), connects: self.connects.saturating_add(other.connects), disconnects: self.disconnects.saturating_add(other.disconnects), suspected_loop: self.suspected_loop.saturating_add(other.suspected_loop), dropped_queue_full: self.dropped_queue_full.saturating_add(other.dropped_queue_full), throttled_delayed: self.throttled_delayed.saturating_add(other.throttled_delayed), dropped_drain_timeout: self.dropped_drain_timeout.saturating_add(other.dropped_drain_timeout), current_queue_depth: other.current_queue_depth, ingress_queue_depth: other.ingress_queue_depth, egress_queue_depth: other.egress_queue_depth, connected_since: other.connected_since }
+        Self {
+            received: self.received.saturating_add(other.received),
+            published: self.published.saturating_add(other.published),
+            connects: self.connects.saturating_add(other.connects),
+            disconnects: self.disconnects.saturating_add(other.disconnects),
+            suspected_loop: self.suspected_loop.saturating_add(other.suspected_loop),
+            dropped_queue_full: self
+                .dropped_queue_full
+                .saturating_add(other.dropped_queue_full),
+            throttled_delayed: self
+                .throttled_delayed
+                .saturating_add(other.throttled_delayed),
+            dropped_drain_timeout: self
+                .dropped_drain_timeout
+                .saturating_add(other.dropped_drain_timeout),
+            current_queue_depth: other.current_queue_depth,
+            ingress_queue_depth: other.ingress_queue_depth,
+            egress_queue_depth: other.egress_queue_depth,
+            connected_since: other.connected_since,
+        }
     }
 }
 
@@ -226,11 +347,22 @@ pub async fn client(options: &Options, args: &Args) -> Result<(), Error> {
     loop {
         let (report, snapshot) = match socket::fetch(&options.status_socket).await {
             Ok(report) => (report, false),
-            Err(_) => (load(&options.file())?.ok_or(Error::Policy("socket unreachable and no valid snapshot"))?, true),
+            Err(_) => (
+                load(&options.file())?
+                    .ok_or(Error::Policy("socket unreachable and no valid snapshot"))?,
+                true,
+            ),
         };
-        print!("{}", report.render(args.by, args.totals_only, args.json, snapshot)?);
-        let Some(delay) = args.watch else { return Ok(()) };
-        if delay.is_zero() { return Err(Error::Policy("watch duration must be positive")); }
+        print!(
+            "{}",
+            report.render(args.by, args.totals_only, args.json, snapshot)?
+        );
+        let Some(delay) = args.watch else {
+            return Ok(());
+        };
+        if delay.is_zero() {
+            return Err(Error::Policy("watch duration must be positive"));
+        }
         tokio::select! { () = tokio::time::sleep(delay) => {}, _ = tokio::signal::ctrl_c() => return Ok(()) }
     }
 }

@@ -57,7 +57,9 @@ pub async fn serve(
 ) -> Result<(), CliError> {
     use tokio::signal::unix::{SignalKind, signal};
     if options.status_interval.is_zero() || options.stats_interval.is_zero() {
-        return Err(crate::status::Error::Policy("status and stats intervals must be positive").into());
+        return Err(
+            crate::status::Error::Policy("status and stats intervals must be positive").into(),
+        );
     }
     let mut server = crate::status::socket::Server::bind(options).await?;
     if let Some(history) = crate::status::load(&options.file())? {

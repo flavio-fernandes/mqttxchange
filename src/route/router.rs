@@ -294,14 +294,19 @@ impl Router {
         Ok(Self {
             boot_at: timestamp(),
             config_loaded_at: timestamp(),
-            rule_labels: snapshot.rules.iter().zip(&plan.rules).map(|(rule, binding)| crate::status::RuleLabel {
-                identity: crate::config::plan::rule_identity(rule),
-                input: rule.input.clone(),
-                output: rule.output.clone(),
-                session: plan.sessions[binding.output_session].key.clone(),
-                topic: rule.topic.clone(),
-                state: "active".into(),
-            }).collect(),
+            rule_labels: snapshot
+                .rules
+                .iter()
+                .zip(&plan.rules)
+                .map(|(rule, binding)| crate::status::RuleLabel {
+                    identity: crate::config::plan::rule_identity(rule),
+                    input: rule.input.clone(),
+                    output: rule.output.clone(),
+                    session: plan.sessions[binding.output_session].key.clone(),
+                    topic: rule.topic.clone(),
+                    state: "active".into(),
+                })
+                .collect(),
             rule_keys: snapshot
                 .rules
                 .iter()
