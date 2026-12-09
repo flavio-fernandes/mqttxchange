@@ -1,4 +1,6 @@
 //! Unix signals and optional Linux service-manager notification.
+#[cfg(all(test, unix, feature = "http-metrics"))]
+pub(crate) mod http_resilience_tests;
 pub mod notify;
 use crate::{
     cli::CliError,
@@ -67,6 +69,8 @@ pub async fn serve(
         Some(address) => Some(crate::status::http::Server::bind(address).await?),
         None => None,
     };
+    #[cfg(all(test, feature = "http-metrics"))]
+    http_resilience_tests::register(http.as_ref());
     if let Some(history) = crate::status::load(&options.file())? {
         runtime.restore_history(history);
     }
@@ -101,8 +105,14 @@ pub async fn serve(
                 }
                 std::future::pending::<Option<tokio::sync::oneshot::Sender<crate::status::Report>>>().await
             } => {
-                let query = query.ok_or(crate::status::Error::Policy("HTTP listener stopped"))?;
-                let _ = query.send(runtime.router().status_report());
+                if let Some(query) = query {
+                    let _ = query.send(runtime.router().status_report());
+                } else {
+                    #[cfg(feature = "http-metrics")]
+                    if let Some(mut server) = http.take() {
+                        server.log_failure().await;
+                    }
+                }
             }
             _ = persistence.tick() => {
                 match crate::status::save(&options.file(), &runtime.router().status_report()) {
