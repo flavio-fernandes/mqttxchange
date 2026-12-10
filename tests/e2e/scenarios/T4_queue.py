@@ -8,8 +8,19 @@ EXPECTED = [1, 18, 19, 20, 21, 22, 23]
 def run(s):
     s.setup(2, chain(2), {"B2": {"throttle": "1/5s", "queue": 3}})
     sub = s.subscribe("B2")
+    # Spend the first token on purpose. The gate releases its queue head when the event loop
+    # next runs, not synchronously on push, so in an uninterrupted 20-message burst *which*
+    # message receives that first token is a scheduling outcome: one run produced
+    # [3, 18, 19, 20] -- relative order preserved and drops=16 still correct, because 1 and 2
+    # had already been evicted by the time the head was released. Publishing 1 alone and
+    # observing it makes the straight-through message a fact rather than a race, and proves the
+    # two claims separately: one message goes straight through, and the queue keeps the newest
+    # three. Do not collapse these back into a single burst.
+    s.publish("B1", "test/data", EXPECTED[:1])
+    sub.count(1, timeout=20)
+    sub.exact(transcript("test/data", EXPECTED[:1]))
     before = int(time.time() * 1000)
-    s.publish("B1", "test/data", range(1, 21))
+    s.publish("B1", "test/data", range(2, 21))
     sub.count(4, timeout=20)
     sub.exact(transcript("test/data", EXPECTED[:4]))
     wait_for("first backlog fully drained", lambda: s.depth("B2") == 0)
