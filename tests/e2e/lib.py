@@ -7,6 +7,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 
 import socket
 import subprocess
@@ -184,6 +185,24 @@ class Stack:
             self.app_container = self.prefix + "-app"
             self.add_container(self.app_container, "-v", f"{self.directory}:{self.directory}:Z", self.image, *args)
         wait_for("mqttxchange /readyz=200 (http-metrics is required)", lambda: self.http("/readyz")[0] == 200, 20)
+        # /readyz proves connection, not SUBACK. Every ingress session must admit
+        # publishes before a scenario can send traffic; output-only logs cannot count.
+        expected = {}
+        for rule in rules:
+            broker = rule["in"]
+            expected[broker] = expected.get(broker, 0) + 1 if policies.get(broker, {}).get("unique") else 1
+
+        def subscriptions_acknowledged():
+            acknowledged = {broker: set() for broker in expected}
+            for line in self.log().splitlines():
+                if "subscriptions acknowledged; publish admission enabled" not in line:
+                    continue
+                match = re.search(r"\bbroker=(\S+) session=(\S+)", line)
+                if match and match[1] in acknowledged:
+                    acknowledged[match[1]].add(match[2])
+            return all(len(acknowledged[broker]) >= count for broker, count in expected.items())
+
+        wait_for(f"bridge subscriptions acknowledged ({expected})", subscriptions_acknowledged, 20)
         require(self.http("/healthz")[0] == 200, "startup healthz != 200")
 
     def client_command(self, tool, broker):

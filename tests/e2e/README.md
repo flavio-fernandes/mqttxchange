@@ -60,6 +60,11 @@ format `%x` preserves exact bytes; `%U` timestamps are captured by the MQTT clie
 not by the host's pipe reader. `MSG:` is a literal prefix (`@` has special meaning
 in Mosquitto formats). The current TSV helper assumes test topics contain no tabs
 or newlines; malformed records fail rather than being accepted as missing traffic.
+Stack startup also waits for the bridge's own subscription-acknowledgment log
+once per subscribing session, after `/readyz`: connected alone does not prove
+SUBACK. Output-only sessions and repeated logs from one session cannot satisfy
+another ingress session's barrier. Missing acknowledgments fail within 20 seconds.
+`python3 tests/e2e/check-startup.py` checks this barrier with test doubles (no brokers).
 All waits check a condition with a deadline. Short negative-observation windows
 fail upon any extra message; they are not startup/delivery synchronization sleeps.
 
