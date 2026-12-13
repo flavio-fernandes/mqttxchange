@@ -27,8 +27,12 @@ tag; `MQTTX_MOSQUITTO_IMAGE` changes the broker/client image (default
 `docker.io/library/eclipse-mosquitto:2`). For reproducible CI, pin these inputs to
 reviewed image digests. This card does not install a CI job.
 
-The suite has a 470-second watchdog plus bounded teardown, targeting less than
-eight minutes once images/binary are built. Cold Rust builds and image downloads are
+The ordinary suite has a cumulative 470-second watchdog, targeting less than
+eight minutes once images/binary are built. T8b is excluded from that target and
+has its own 180-second soak budget (including setup/cleanup). The two budgets
+cannot borrow from each other; the final table reports both costs. Cleanup is
+uninterruptible but charged, and an overrun fails even on the last scenario.
+Cold Rust builds and image downloads are
 prerequisites and separately bounded, not counted as scenario execution. The final
 table reports scenario execution including stack startup/collection/cleanup.
 Exceeding the watchdog is a failure, never a skipped PASS. Exit codes are 0 for
@@ -167,7 +171,7 @@ PASS, and do not fail the suite (ownership cleanup errors still fail normally).
 T8b is discovered by default. It promotes the original single-seed diagnostic;
 `check-loop-seed.py --binary PATH` now delegates to `run.sh T8b`. Six **isolated**
 stacks (three phases, each ordinary and retained) have overlapping observation
-windows so the full suite can retain its 470-second watchdog. Every case still
+windows within T8b's separate 180-second budget. Every case still
 gets at least 60 seconds; no shortened windows, retries, or shared broker state.
 The driver owns all child stacks, including interrupted/partial setup.
 
@@ -215,6 +219,7 @@ Regression commands (the cleanup test uses a real image-declared volume):
 python3 tests/e2e/check-loop-harness.py warnings
 python3 tests/e2e/check-loop-harness.py cleanup
 python3 tests/e2e/check-loop-harness.py contracts
+python3 tests/e2e/check-loop-harness.py budgets
 # --module PATH accepts an older module for red proof.
 # contracts uses test doubles for the raw socket Report (no CLI-only source field)
 # and checks the prefix's required level boundary without changing its byte length.

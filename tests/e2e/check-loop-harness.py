@@ -74,14 +74,43 @@ def contracts(path):
     print("loop fixture contracts: PASS (4096-byte legal prefix; raw socket Report)", flush=True)
 
 
+def budgets(path):
+    module = load(path)
+    budget = module.Budgets()
+    budget.charge("T1", 400)
+    require(budget.allowance("T2") == 70, "ordinary time is not cumulative")
+    budget.charge("T8b", 179)
+    require(budget.allowance("T9") == 70, "soak consumed ordinary budget")
+    require(budget.allowance("T8b") == 1, "soak budget was not charged")
+    budget.charge("T14", 70)
+    try:
+        budget.allowance("T14")
+    except module.SuiteDeadline:
+        pass
+    else:
+        raise AssertionError("ordinary overrun passed")
+    require(budget.allowance("T8b") == 1, "ordinary exhausted soak budget")
+    budget.charge("T8b", 1)
+    try:
+        budget.allowance("T8b")
+    except module.SuiteDeadline:
+        pass
+    else:
+        raise AssertionError("soak overrun passed")
+    print("independent ordinary/soak budgets: PASS (470s/180s; no borrowing)", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=("warnings", "cleanup", "contracts"))
+    parser.add_argument("kind", choices=("warnings", "cleanup", "contracts", "budgets"))
     parser.add_argument("--module", type=Path)
     args = parser.parse_args()
     default = (Path(__file__).parent / "scenarios/T8b_nasty_loop.py" if args.kind == "contracts"
                else Path(__file__).with_name("lib.py"))
-    {"warnings": warnings, "cleanup": cleanup, "contracts": contracts}[args.kind](args.module or default)
+    if args.kind == "budgets":
+        default = Path(__file__).with_name("driver.py")
+    {"warnings": warnings, "cleanup": cleanup, "contracts": contracts,
+     "budgets": budgets}[args.kind](args.module or default)
 
 
 if __name__ == "__main__":
