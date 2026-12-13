@@ -147,10 +147,17 @@ non-retained barrier published directly to B2 terminates that client. Mosquitto
 queues retained replay before this later publication; normal client exit and
 reader EOF close the transcript, not a quiet window or SUBACK alone. A separate
 fresh ordinary subscriber sees only an ordered barrier, never the cleared topic.
-T11 keeps a live second route flowing
-during SIGHUP while six queued messages are held behind an intentionally offline
-destination: the new rule takes effect after fresh SUBACK, B1 never reconnects,
-and all six survivors drain in order under the tighter throttle envelope.
+T11 keeps a live second route flowing during SIGHUP while a six-message burst
+uses a paced destination (`1/1s`, queue 30), tightened to `1/2s` on reload. No
+broker is stopped and no connection is broken: the subscriber keeps its original
+SUBACK instead of racing reconnection against the bridge's drain. Cumulative
+admission precedes SIGHUP; exact transient queue depths are never required. The
+new rule takes effect after fresh bridge SUBACK. Terminal assertions check all
+six messages in order, matched/forwarded 6, drops 0, positive throttle delay,
+and final depth 0. All three bridge sessions have connects=1, corroborated by
+each broker's log. The unchanged one-sided token-bucket envelope applies to
+subscriber timestamps after the reload acknowledgment; earlier deliveries are
+legal under the old policy. The existing delivery deadline is unchanged.
 
 T14 attempts an IPv6 loopback hop. Failures print an explicit SKIP, not a fake
 PASS, and do not fail the suite (ownership cleanup errors still fail normally).

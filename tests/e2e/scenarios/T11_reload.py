@@ -1,4 +1,4 @@
-"""SIGHUP with concurrent traffic; a disconnected queue makes preservation deterministic."""
+"""SIGHUP with concurrent traffic and a paced backlog; no connection is broken."""
 import json
 import threading
 import time
@@ -10,14 +10,8 @@ from lib import require, rule_counts, transcript, wait_for
 def run(s):
     rules = [{"in": "B1", "out": "B2", "topic": "queued/data"},
              {"in": "B1", "out": "B3", "topic": "live/data"}]
-    s.setup(3, rules, {"B2": {"throttle": "5/1s", "queue": 30}})
+    s.setup(3, rules, {"B2": {"throttle": "1/1s", "queue": 30}})
     queued, live = s.subscribe("B2", "queued/data", "queued"), s.subscribe("B3", "live/data", "live")
-    # B2 is deliberately offline BEFORE queue admission. No timer race can drain
-    # the preservation fixture while the reload is being prepared on a slow host.
-    s.stop_broker("B2")
-    wait_for("B2 disconnected", lambda: s.http("/readyz")[0] == 503)
-    s.publish("B1", "queued/data", range(1, 7))
-    wait_for("six items in disconnected queue", lambda: s.depth("B2") == 6)
     before = s.connects("B1")
     baseline_log = s.log()
     stop, errors, sent = threading.Event(), [], []
@@ -42,6 +36,13 @@ def run(s):
         write_brokers(s, config)
         rules.append({"in": "B1", "out": "B3", "topic": "new/data", "prefix": "added:"})
         (s.directory / "rules.yaml").write_text(json.dumps({"rules": rules}))
+        # Pacing, not an outage, holds the burst. The subscriber keeps its SUBACK
+        # and connection throughout; a draining queue's exact depth is not a barrier.
+        s.publish("B1", "queued/data", range(1, 7))
+        # Cumulative admission is stable even if some messages have already drained.
+        wait_for("all six inputs admitted before SIGHUP", lambda: any(
+            row["label"]["topic"] == "queued/data" and row["since_boot"]["matched"] == 6
+            for row in s.status()["rules"]))
         hup(s)
         # Fresh appended acknowledgment proves the changed filter reached SUBACK;
         # the old startup acknowledgment cannot satisfy this reload barrier.
@@ -51,10 +52,10 @@ def run(s):
                 "broker=B1 " in line and "subscriptions acknowledged; publish admission enabled" in line
                 for line in text.splitlines())
         wait_for("reload swap and fresh B1 subscription acknowledgment", reloaded)
+        reload_observed = time.time()
         after_reload = len(sent)
         wait_for("producer delivers again after reload", lambda: len(sent) > after_reload or errors)
         require(not errors, "traffic producer failed through reload")
-        require(s.depth("B2") == 6, "reload lost queued messages")
     finally:
         stop.set()
         worker.join(timeout=15)
@@ -63,23 +64,31 @@ def run(s):
     s.publish("B1", "new/data", ["proof"])
     added.count(1)
     added.exact([("new/data", b"added:proof")])
-    s.start_broker("B2")
-    wait_for("B2 reconnect after reload", lambda: s.http("/readyz")[0] == 200, 65)
     queued.count(6, timeout=20)
     queued.exact(transcript("queued/data", range(1, 7)))
     live.exact(transcript("live/data", sent))
-    rule_counts(s, {("B1", "B2", "queued/data"): (6, 6, 0),
-                    ("B1", "B3", "live/data"): (len(sent), len(sent), 0),
-                    ("B1", "B3", "new/data"): (1, 1, 0)})
+    report = rule_counts(s, {("B1", "B2", "queued/data"): (6, 6, 0),
+                            ("B1", "B3", "live/data"): (len(sent), len(sent), 0),
+                            ("B1", "B3", "new/data"): (1, 1, 0)})
+    require(any(row["label"]["topic"] == "queued/data" and
+                row["since_boot"]["throttled_delayed"] > 0 for row in report["rules"]),
+            "burst did not exercise the paced queue")
+    # With every input accounted for and no more queued-route publications, zero
+    # is a terminal state, unlike a transient full-depth observation during drain.
+    wait_for("paced queue fully drained", lambda: s.depth("B2") == 0)
     require(s.connects("B1") == before == 1, "unchanged ingress session reconnected")
-    connections = [line for line in broker_log(s, "B1").splitlines()
-                   if "New client connected" in line and " as mqttxc-" in line]
-    require(len(connections) == 1, "broker saw unchanged session reconnect")
-    times = [row[0] for row in queued.rows]
+    for broker in ("B1", "B2", "B3"):
+        require(s.connects(broker) == 1, f"{broker} session reconnected")
+        connections = [line for line in broker_log(s, broker).splitlines()
+                       if "New client connected" in line and " as mqttxc-" in line]
+        require(len(connections) == 1, f"{broker} broker saw unchanged session reconnect")
+    # Subscriber timestamps use the host's wall clock. Only deliveries after the
+    # observed reload ACK belong wholly to the new policy; pre-reload delivery is legal.
+    times = [row[0] for row in queued.rows if row[0] >= reload_observed]
     # New bucket capacity=1, refill=0.5/s. Larger elapsed time loosens the bound;
     # 30ms covers subscriber timestamps/transport (same convention as T3).
     for left in range(len(times)):
         for right in range(left, len(times)):
             require(right - left + 1 <= 1 + 0.5 * (times[right] - times[left] + 0.030),
                     "reloaded tighter throttle violated its token-bucket envelope")
-    print(f"T11: SIGHUP during {len(sent)} live deliveries; added rule active; B1 connects=1; six queued survivors in order; new 1/2s throttle envelope holds")
+    print(f"T11: SIGHUP during {len(sent)} live deliveries; added rule active; all sessions connects=1; six paced deliveries in order; depth=0; new 1/2s throttle envelope holds ({len(times)} post-reload deliveries); no connection broken")
