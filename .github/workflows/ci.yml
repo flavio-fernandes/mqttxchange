@@ -15,7 +15,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install stable and lint components
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - run: rustup default stable
@@ -29,7 +29,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install stable
         run: rustup toolchain install stable --profile minimal
       - run: rustup default stable
@@ -42,7 +42,7 @@ jobs:
   msrv:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install exact MSRV
         run: rustup toolchain install 1.88.0 --profile minimal
       - run: rustup default 1.88.0
@@ -55,7 +55,7 @@ jobs:
   hygiene:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Test the leak detector (including planted files)
         run: python3 .github/scripts/test_hygiene.py
       - name: Check every tracked file
