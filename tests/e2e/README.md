@@ -140,10 +140,14 @@ is printed as a diagnostic: the current product can report `unreachable` for thi
 TLS 1.3 rejection; this is not a passing TLS-classification assertion.
 
 T10 verifies fresh retained replay under `site1/` and subscriber-observed QoS
-0/1/2. T10b verifies retained `edge1:value`, then a zero-byte clear; Mosquitto's
-own retained-store gauge returns to baseline, and a fresh subscriber receives
-only a later ordered barrier, never the cleared topic. Gauges are condition-waited,
-not sampled after a guessed quiet interval. T11 keeps a live second route flowing
+0/1/2. T10b verifies retained `edge1:value`, then a zero-byte clear. Fresh
+`mosquitto_sub --retained-only` clients query B2's retained state before and after
+the clear: exactly the retained value, then zero messages. After each SUBACK, a
+non-retained barrier published directly to B2 terminates that client. Mosquitto
+queues retained replay before this later publication; normal client exit and
+reader EOF close the transcript, not a quiet window or SUBACK alone. A separate
+fresh ordinary subscriber sees only an ordered barrier, never the cleared topic.
+T11 keeps a live second route flowing
 during SIGHUP while six queued messages are held behind an intentionally offline
 destination: the new rule takes effect after fresh SUBACK, B1 never reconnects,
 and all six survivors drain in order under the tighter throttle envelope.

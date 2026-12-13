@@ -58,7 +58,7 @@ def free_port(host="127.0.0.1"):
 
 class Subscriber:
     """Capture hex payloads and subscriber-side timestamps; SUBACK is a barrier."""
-    def __init__(self, stack, broker, topic, name, qos=1):
+    def __init__(self, stack, broker, topic, name, qos=1, retained_only=False):
         self.stack = stack
         self.name = name
         self.rows = []
@@ -71,6 +71,8 @@ class Subscriber:
         argv[2] = "-t"  # PTY flushes the SUBACK debug line.
         argv += ["-t", topic, "-q", str(qos), "-d", "-F", "MSG:%U\t%q\t%r\t%t\t%x",
                  "-W", str(stack.subscriber_budget)]
+        if retained_only:
+            argv += ["--retained-only"]
         self.process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         text=True, bufsize=1, stdin=subprocess.DEVNULL)
         stack.subscribers.append(self)
@@ -292,8 +294,8 @@ class Stack:
         command(self.client_command("mosquitto_pub", broker) + ["-t", topic, "-q", "1", "-l"],
                 input="\n".join(values) + "\n", timeout=10)
 
-    def subscribe(self, broker, topic="#", name=None, qos=1):
-        sub = Subscriber(self, broker, topic, name or broker, qos)
+    def subscribe(self, broker, topic="#", name=None, qos=1, retained_only=False):
+        sub = Subscriber(self, broker, topic, name or broker, qos, retained_only)
         return sub
 
     def http(self, path):
