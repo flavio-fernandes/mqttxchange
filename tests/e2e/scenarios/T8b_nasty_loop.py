@@ -19,7 +19,8 @@ from lib import command, loop_warnings, require, wait_for
 
 WINDOW = 60
 TOPIC = "loop/seed"
-PREFIX = "x" * 4096
+# A legal prefix ends on a level boundary; keep its total growth at 4096 bytes.
+PREFIX = "x" * 4095 + "/"
 
 
 def resources(pid):
