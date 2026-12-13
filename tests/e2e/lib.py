@@ -50,9 +50,9 @@ def wait_for(description, condition, timeout=15):
         event.wait(min(0.05, remaining))
 
 
-def free_port():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
+def free_port(host="127.0.0.1"):
+    with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as sock:
+        sock.bind((host, 0))
         return sock.getsockname()[1]
 
 
@@ -169,9 +169,10 @@ class Stack:
         self.containers.append(name)
         self.engine_command("run", "-d", "--name", name, "--stop-timeout", "1", "--network", "host", *args)
 
-    def setup(self, count, rules, policies=None, extra_args=(), auth=False, log_level="info", tls=None):
+    def setup(self, count, rules, policies=None, extra_args=(), auth=False, log_level="info", tls=None, host="127.0.0.1"):
         policies = policies or {}
         self.tls = tls or {}
+        self.host = host
         if auth:
             self.password = secrets.token_hex(24)
             # Runtime-only credential; do not let subprocess errors print its argv.
@@ -183,7 +184,7 @@ class Stack:
         configs = []
         for number in range(1, count + 1):
             broker = f"B{number}"
-            port = free_port()
+            port = free_port(host)
             self.ports[broker] = port
             name = self.prefix + "-" + broker.lower()
             self.brokers[broker] = name
@@ -195,7 +196,7 @@ class Stack:
                              "keyfile /fixtures/server.key\n")
                 if self.tls[broker]:
                     transport += "require_certificate true\nuse_identity_as_username true\n"
-            config.write_text(f"listener {port} 127.0.0.1\n{security}{transport}"
+            config.write_text(f"listener {port} {host}\n{security}{transport}"
                               "persistence false\nlog_type all\nsys_interval 1\n")
             self.add_container(name, "-v", f"{config}:/mosquitto/config/mosquitto.conf:ro,z",
                                "-v", f"{self.directory}:/fixtures:ro,z", self.broker_image)
@@ -205,7 +206,7 @@ class Stack:
                 if self.tls[broker]:
                     credentials["tls"].update(client_cert=str(self.directory / "client.pem"),
                                               client_key=str(self.directory / "client.key"))
-            configs.append(dict(name=broker, host="127.0.0.1", port=port,
+            configs.append(dict(name=broker, host=host, port=port,
                                 **credentials, **policies.get(broker, {})))
         self.add_container(self.client, "-v", f"{self.directory}:/fixtures:ro,z",
                            "--entrypoint", "tail", self.broker_image, "-f", "/dev/null")
@@ -282,7 +283,7 @@ class Stack:
             tls_args = ["--cafile", "/fixtures/ca.pem"]
             if self.tls[broker]:
                 tls_args += ["--cert", "/fixtures/client.pem", "--key", "/fixtures/client.key"]
-        return [self.engine, "exec", "-i", self.client, tool, "-h", "127.0.0.1", "-p", str(self.ports[broker]), *tls_args] + (
+        return [self.engine, "exec", "-i", self.client, tool, "-h", self.host, "-p", str(self.ports[broker]), *tls_args] + (
             ["-u", "fixture", "-P", self.password] if self.password else [])
 
     def publish(self, broker, topic, payloads):

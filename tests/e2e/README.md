@@ -27,8 +27,8 @@ tag; `MQTTX_MOSQUITTO_IMAGE` changes the broker/client image (default
 `docker.io/library/eclipse-mosquitto:2`). For reproducible CI, pin these inputs to
 reviewed image digests. This card does not install a CI job.
 
-The suite has a 285-second watchdog plus bounded teardown, targeting less than
-five minutes once images/binary are built. Cold Rust builds and image downloads are
+The suite has a 470-second watchdog plus bounded teardown, targeting less than
+eight minutes once images/binary are built. Cold Rust builds and image downloads are
 prerequisites and separately bounded, not counted as scenario execution. The final
 table reports scenario execution including stack startup/collection/cleanup.
 Exceeding the watchdog is a failure, never a skipped PASS. Exit codes are 0 for
@@ -116,8 +116,8 @@ after those requests. The initial opt-in HTTP listener is explicitly accounted f
 T13 runs authenticated traffic at info, debug and trace. Clean shutdown closes
 each log before assertions: no per-message events at info, exactly one ingress
 and egress event per message at debug/trace, payloads only at trace, and no generated
-password in the complete log at any level. Subscription barriers accept both text
-and JSON lifecycle logs. Runtime passwords/configs remain in the private artifacts
+password in the complete log at any level. The current binary has text logging,
+not a `--log-format` option; scenarios inspect its actual text fields. Runtime passwords/configs remain in the private artifacts
 directory and must never be uploaded or committed.
 
 T1-T5 now check exact matched/forwarded/drop counters before their supplemental
@@ -126,7 +126,30 @@ Subscriber exit errors explicitly report EARLY EXIT, return code, phase, lifetim
 bound (480 seconds), and log path rather than disguising expiration as lost traffic.
 `python3 tests/e2e/check-audits.py` exercises these regressions using test doubles.
 
-This checkpoint does not implement T6-T11 (including T10b) or best-effort T14.
+T6 uses a runtime password file and `${MQTTX_B4_PW}`; valid credentials forward,
+bad credentials produce a named probe failure and broker-confirmed retries with
+rate-limited application errors, while health survives. T7 reads actual Mosquitto
+connection IDs for two private ingress sessions versus one shared session. T8
+checks self, aliased-endpoint, three-hop and growing-topic cycle rejection offline.
+
+T9 generates a CA, unrelated CA and server/client identities at runtime in a
+container (the `rust:1-bookworm` image supplies OpenSSL). Traffic crosses server
+TLS to mutual TLS; a wrong CA must report `tls-failure`, not timeout. A missing
+client identity is independently rejected by the broker. Its probe classification
+is printed as a diagnostic: the current product can report `unreachable` for this
+TLS 1.3 rejection; this is not a passing TLS-classification assertion.
+
+T10 verifies fresh retained replay under `site1/` and subscriber-observed QoS
+0/1/2. T10b verifies retained `edge1:value`, then a zero-byte clear; Mosquitto's
+own retained-store gauge returns to baseline, and a fresh subscriber receives
+only a later ordered barrier, never the cleared topic. Gauges are condition-waited,
+not sampled after a guessed quiet interval. T11 keeps a live second route flowing
+during SIGHUP while six queued messages are held behind an intentionally offline
+destination: the new rule takes effect after fresh SUBACK, B1 never reconnects,
+and all six survivors drain in order under the tighter throttle envelope.
+
+T14 attempts an IPv6 loopback hop. Failures print an explicit SKIP, not a fake
+PASS, and do not fail the suite (ownership cleanup errors still fail normally).
 T8b is separately owned; the diagnostic below remains outside discovery.
 
 ## Single-seed loop diagnostic (not full T8b acceptance)
@@ -156,7 +179,7 @@ for T8b's remaining assertions or the other planned scenarios.
 
 ## Extending without changing run.sh
 
-Add `scenarios/T6_description.py` (unique integer ID) exporting `run(stack)`.
+Add `scenarios/T6_description.py` (unique numeric ID, optional suffix as in T10b) exporting `run(stack)`.
 Discovery is numeric and automatic. Use `lib.py`'s `Stack`, `wait_for`, `require`,
 `chain`, and `transcript`; `lib.sh` owns shell prerequisites. `Stack.setup` takes
 broker count, rule dictionaries and per-broker policy overrides; `subscribe`,

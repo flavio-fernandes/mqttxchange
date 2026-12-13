@@ -1,12 +1,13 @@
 """Real authenticated traffic at info/debug/trace; no credential in any log."""
 import json
+import re
 
 from lib import chain, require, rule_counts, transcript, wait_for
 
 
 def run(s):
     rules = chain(2)
-    s.setup(2, rules, auth=True, extra_args=("--log-format", "json"))
+    s.setup(2, rules, auth=True)
     sub = s.subscribe("B2")
     received = []
     for index, level in enumerate(("info", "debug", "trace")):
@@ -25,22 +26,20 @@ def run(s):
         s.stop_app()
         text = s.log()
         require(s.password not in text, f"generated password leaked at {level}")
-        events = [json.loads(line) for line in text.splitlines()]
-        messages = [event for event in events if event.get("target") == "mqttxchange::messages"]
+        messages = [line for line in text.splitlines() if "mqttxchange::messages:" in line]
         if level == "info":
             require(not messages, "info emitted per-message events")
         else:
             for direction in ("in", "out"):
-                rows = [event for event in messages if event["fields"].get("dir") == direction]
+                rows = [line for line in messages if re.search(r'\bdir="?' + direction + r'"?(?:\s|$)', line)]
                 require(len(rows) == len(payloads), f"{level}: not exactly one {direction} event per message")
-                require(all(row["level"] == level.upper() and row["fields"]["topic"] == '"test/data"'
-                            for row in rows), f"{level}: wrong message level/topic")
+                require(all(level.upper() in row and 'topic="test/data"' in row for row in rows),
+                        f"{level}: wrong message level/topic")
                 if level == "trace":
-                    require([row["fields"].get("payload") for row in rows] ==
-                            [json.dumps(payload) for payload in payloads], "trace payloads differ from forwarded bytes")
+                    require(all("payload=" + json.dumps(payload) in row for row, payload in zip(rows, payloads)),
+                            "trace payloads differ from forwarded bytes")
                 else:
-                    require(all("payload" not in row["fields"] for row in rows), "debug emitted payload")
+                    require(all("payload=" not in row for row in rows), "debug emitted payload")
         if level != "trace":
             require(all(payload not in text for payload in payloads), f"{level} leaked payload outside trace")
         print(f"T13 {level}: forwarded=4; message events={len(messages)}; whole-log password scan clean")
-    # Leave the final process stopped; the driver's ordinary teardown owns containers.
