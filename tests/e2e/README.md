@@ -214,7 +214,10 @@ Regression commands (the cleanup test uses a real image-declared volume):
 ```sh
 python3 tests/e2e/check-loop-harness.py warnings
 python3 tests/e2e/check-loop-harness.py cleanup
-# --module PATH accepts an older lib.py / check-loop-seed.py for red proof.
+python3 tests/e2e/check-loop-harness.py contracts
+# --module PATH accepts an older module for red proof.
+# contracts uses test doubles for the raw socket Report (no CLI-only source field)
+# and checks the prefix's required level boundary without changing its byte length.
 ```
 
 ## Extending without changing run.sh

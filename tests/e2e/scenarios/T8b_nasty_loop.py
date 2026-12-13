@@ -48,7 +48,9 @@ def socket_status(stack):
             data.extend(part)
             require(len(data) <= 8 * 1024 * 1024, "oversized status response")
     report = json.loads(data)
-    require(report["source"] == "live", "status must not use a snapshot")
+    # Raw `status` returns Report, not the CLI renderer's `source` decoration.
+    # This request reads only the live socket: there is no file fallback here.
+    require(report["schema"] == 1 and report["complete"], "incomplete socket report")
     return report, time.monotonic() - start
 
 

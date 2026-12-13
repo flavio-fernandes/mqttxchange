@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from lib import command, require, volume_inventory
 
@@ -57,12 +59,29 @@ def cleanup(path):
                 command([engine, "volume", "rm", name])
 
 
+def contracts(path):
+    module = load(path)
+    require(module.PREFIX.endswith("/") and len(module.PREFIX.encode()) == 4096,
+            "growing prefix must be legal and add exactly 4096 bytes")
+    report = dict(schema=1, complete=True, rules=[], sessions=[])
+    socket = MagicMock()
+    socket.recv.side_effect = [json.dumps(report).encode(), b""]
+    with patch.object(module.socket, "socket") as factory:
+        factory.return_value.__enter__.return_value = socket
+        actual, _ = module.socket_status(SimpleNamespace(directory=Path("/fixture")))
+    require(actual == report, "raw socket report changed")
+    socket.sendall.assert_called_once_with(b"status\n")
+    print("loop fixture contracts: PASS (4096-byte legal prefix; raw socket Report)", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=("warnings", "cleanup"))
-    parser.add_argument("--module", type=Path, default=Path(__file__).with_name("lib.py"))
+    parser.add_argument("kind", choices=("warnings", "cleanup", "contracts"))
+    parser.add_argument("--module", type=Path)
     args = parser.parse_args()
-    (warnings if args.kind == "warnings" else cleanup)(args.module)
+    default = (Path(__file__).parent / "scenarios/T8b_nasty_loop.py" if args.kind == "contracts"
+               else Path(__file__).with_name("lib.py"))
+    {"warnings": warnings, "cleanup": cleanup, "contracts": contracts}[args.kind](args.module or default)
 
 
 if __name__ == "__main__":
