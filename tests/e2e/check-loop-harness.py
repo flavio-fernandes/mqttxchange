@@ -100,9 +100,41 @@ def budgets(path):
     print("independent ordinary/soak budgets: PASS (470s/180s; no borrowing)", flush=True)
 
 
+def ports(path):
+    module = load(path)
+    listening = set()
+
+    class FixtureStack(module.Stack):
+        # Test doubles model bind(0) returning the first currently free port.
+        # Closed discovery sockets do not reserve it; started brokers do.
+        def add_container(self, name, *args):
+            listening.update(self.ports.values())
+
+        def start_app(self):
+            require(self.http_port not in listening,
+                    "HTTP port reused by a broker before app startup")
+
+        def http(self, path):
+            return 200, ""
+
+        def wait_subscriptions(self, rules, policies):
+            pass
+
+    def allocate(host="127.0.0.1"):
+        return next(port for port in range(41000, 41010) if port not in listening)
+
+    with tempfile.TemporaryDirectory(prefix="mqttx-ports-") as temporary:
+        with patch.object(module, "free_port", side_effect=allocate), \
+                patch.object(module, "command", return_value=SimpleNamespace(returncode=0)):
+            stack = FixtureStack(Path(temporary), "fake-engine", "fake-binary", "", "fake-image")
+            stack.setup(5, module.chain(5))
+            require(len(listening) == 5, "fixture did not start five distinct brokers")
+    print("HTTP allocation after broker listeners: PASS (deterministic port reuse)", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=("warnings", "cleanup", "contracts", "budgets"))
+    parser.add_argument("kind", choices=("warnings", "cleanup", "contracts", "budgets", "ports"))
     parser.add_argument("--module", type=Path)
     args = parser.parse_args()
     default = (Path(__file__).parent / "scenarios/T8b_nasty_loop.py" if args.kind == "contracts"
@@ -110,7 +142,7 @@ def main():
     if args.kind == "budgets":
         default = Path(__file__).with_name("driver.py")
     {"warnings": warnings, "cleanup": cleanup, "contracts": contracts,
-     "budgets": budgets}[args.kind](args.module or default)
+     "budgets": budgets, "ports": ports}[args.kind](args.module or default)
 
 
 if __name__ == "__main__":

@@ -4,6 +4,8 @@ Linux, Bash, Python 3 (standard library only), and rootless Podman or Docker are
 required. No host MQTT clients, compose, credentials, or LAN services are used.
 Brokers bind only loopback on dynamically allocated ports. A port-allocation race
 fails visibly; the harness never retries a scenario. Host networking is deliberate:
+HTTP chooses its port only after every broker demonstrably listens, so this
+stack cannot reuse its own not-yet-bound HTTP port for a later broker.
 `MQTTX_BIN` runs on the host and reaches exactly the same brokers as image mode.
 
 ```sh
@@ -220,6 +222,7 @@ python3 tests/e2e/check-loop-harness.py warnings
 python3 tests/e2e/check-loop-harness.py cleanup
 python3 tests/e2e/check-loop-harness.py contracts
 python3 tests/e2e/check-loop-harness.py budgets
+python3 tests/e2e/check-loop-harness.py ports
 # --module PATH accepts an older module for red proof.
 # contracts uses test doubles for the raw socket Report (no CLI-only source field)
 # and checks the prefix's required level boundary without changing its byte length.

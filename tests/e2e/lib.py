@@ -166,7 +166,7 @@ class Stack:
         self.subscribers = []
         self.process = None
         self.process_log = None
-        self.http_port = free_port()
+        self.http_port = None
         self.monitor_stop = threading.Event()
         self.monitor_thread = None
         self.monitor_errors = []
@@ -240,6 +240,9 @@ class Stack:
         (self.directory / "rules.yaml").write_text(json.dumps({"rules": rules}))
         runtime = self.directory / "runtime"
         runtime.mkdir(mode=0o750)
+        # Brokers now demonstrably listen: allocating HTTP earlier lets our own
+        # later broker allocation reuse that unreserved port (bind(0) then close).
+        self.http_port = free_port()
         args = ["--brokers", str(self.directory / "brokers.yaml"), "--rules", str(self.directory / "rules.yaml"),
                 "--status-socket", str(runtime / "status.sock"), "--metrics-listen", f"127.0.0.1:{self.http_port}",
                 "--client-id-prefix", self.prefix, "--log-level", log_level, "--drain-timeout", "1s",
