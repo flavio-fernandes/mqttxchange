@@ -11,7 +11,7 @@ import tempfile
 import time
 import traceback
 
-from lib import Stack, command, require
+from lib import Stack, command, require, volume_inventory
 
 
 class SuiteDeadline(KeyboardInterrupt):
@@ -58,6 +58,9 @@ def main():
     base.mkdir(parents=True, exist_ok=True)
     print(f"artifacts: {base}", flush=True)
     results = []
+    before_volumes = volume_inventory(engine)
+    before_containers = set(command([engine, "ps", "-a", "--filter", "name=mqttx-e2e-",
+                                     "--format", "{{.Names}}"]).stdout.splitlines())
     started = time.monotonic()
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
@@ -104,6 +107,16 @@ def main():
         return 130
     finally:
         signal.alarm(0)
+        if not args.keep:
+            after_volumes = volume_inventory(engine)
+            after_containers = set(command([engine, "ps", "-a", "--filter", "name=mqttx-e2e-",
+                                            "--format", "{{.Names}}"]).stdout.splitlines())
+            clean = after_volumes == before_volumes and after_containers == before_containers
+            print(f"cleanup: containers before={len(before_containers)} after={len(after_containers)}; "
+                  f"volumes before={len(before_volumes)} after={len(after_volumes)}; "
+                  f"{'PASS' if clean else 'FAIL'}", flush=True)
+            if not clean:
+                results.append(("cleanup", "FAIL", 0))
         print("\nSCENARIO  RESULT  SECONDS")
         for name, result, elapsed in results:
             print(f"{name:8}  {result:6}  {elapsed:.2f}")

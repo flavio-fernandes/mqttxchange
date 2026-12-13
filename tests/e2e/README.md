@@ -161,32 +161,61 @@ legal under the old policy. The existing delivery deadline is unchanged.
 
 T14 attempts an IPv6 loopback hop. Failures print an explicit SKIP, not a fake
 PASS, and do not fail the suite (ownership cleanup errors still fail normally).
-T8b is separately owned; the diagnostic below remains outside discovery.
 
-## Single-seed loop diagnostic (not full T8b acceptance)
+## T8b: the nasty loop
+
+T8b is discovered by default. It promotes the original single-seed diagnostic;
+`check-loop-seed.py --binary PATH` now delegates to `run.sh T8b`. Six **isolated**
+stacks (three phases, each ordinary and retained) have overlapping observation
+windows so the full suite can retain its 470-second watchdog. Every case still
+gets at least 60 seconds; no shortened windows, retries, or shared broker state.
+The driver owns all child stacks, including interrupted/partial setup.
+
+- **Containment:** exactly one QoS1 seed in a `#` cycle, `--allow-loops`, both
+  brokers `20/1s`, queue 3. Zero queue drops and sampled total depth at most one.
+- **Saturation:** 64 QoS1 inputs per broker per sampling round (no more than one
+  round per second), on the same topic. Each burst exceeds the 20-token initial
+  capacity plus 3 queue slots, even before circulation. The actual workload must
+  produce strictly increasing drops at the 20/40/60-second checkpoints; intended
+  input rate is not the oracle. Each directional queue stays at most three.
+- **Growing topic:** one seed, 4096-byte `topic_prefix` on both hops, default
+  65535-byte protocol cap. Exactly 15 total publishes then one length rejection
+  (65545 bytes), an empty queue, and the guard's ERROR, stable at all three
+  checkpoints. `--allow-loops` bypasses static detection, **not** this guard.
+
+Every case records counters/resources to `samples.jsonl` **before** asserting,
+and writes a `summary.json` on success. The ceiling per side is 20-token burst +
+20/second with 30ms slack; positive progress at all three checkpoints rules out
+an inactive cycle, without a minimum-throughput claim. RSS growth is capped at
+32 MiB and CPU at one CPU-second per elapsed wall second + one second slack.
+Live Unix status has a two-second deadline. Every case remains connected/alive
+through its observation and exits successfully on SIGTERM within the configured
+one-second drain plus one second scheduler/engine allowance. These latency and
+resource limits are explicit operational budgets, not load-independent proofs.
+Process success excludes crash/OOM termination; image mode also checks OOMKilled.
+Sampling does not prove absence of arbitrarily brief between-sample excursions.
+
+Both fixed-topic phases assert positive `suspected_loop` on each session and
+exactly one detector **WARN event per session/topic** across the entire run,
+not one per message. INFO counters and unrelated WARN fields cannot count.
+Growing topics intentionally change identity; their oracle is the length guard,
+not repeated-topic correlation. Retained injection uses MQTT v5 retain; the
+bridge preserves it as in T10, and every case starts with fresh broker state.
+
+Teardown uses `rm -f -v` and checks each owned container's inspected anonymous
+volume names are gone. The final suite check compares **both container and volume
+inventories** with their pre-run baselines, preserving unrelated caches; it fails
+on any difference. Run the suite on an isolated build host, not concurrently with
+other volume-creating jobs. `--keep` manifests include owned volumes; manual
+cleanup must also use `rm -f -v`. No broad volume prune is used.
+
+Regression commands (the cleanup test uses a real image-declared volume):
 
 ```sh
-python3 tests/e2e/check-loop-seed.py --binary "$PWD/target/debug/mqttxchange"
+python3 tests/e2e/check-loop-harness.py warnings
+python3 tests/e2e/check-loop-harness.py cleanup
+# --module PATH accepts an older lib.py / check-loop-seed.py for red proof.
 ```
-
-This diagnostic runs two fresh two-broker cycles, ordinary and retained, with
-`--allow-loops`, `20/1s`, queue 3, and exactly one injection per cycle. Each is
-observed for at least 60 seconds. It records session counters, queue depth, CPU,
-RSS, Unix status latency, and shutdown time in a private temporary artifacts
-directory. It checks the publication upper envelope (20-token burst plus
-20/second, 30ms slack), 32 MiB RSS-growth ceiling, one-core CPU budget plus one
-CPU-second slack, two-second socket deadline, and successful SIGTERM exit within
-the one-second drain plus one second of process-exit/scheduler slack. The latter
-latency ceilings are diagnostic operational budgets, not load-independent proofs.
-
-It exits nonzero unless queue drops increase at the 20/40/60-second checkpoints.
-A single one-to-one circulation does not itself amplify traffic or guarantee an
-overflow: the diagnostic deliberately does not inject additional messages to
-force that assertion green. It records `suspected_loop` and warning counts but
-does not claim they pass; the router currently labels that counter an
-unimplemented extension point. This diagnostic is outside default scenario
-discovery; it is evidence for settling the T8b workload contract, not a substitute
-for T8b's remaining assertions or the other planned scenarios.
 
 ## Extending without changing run.sh
 

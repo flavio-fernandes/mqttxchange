@@ -56,6 +56,17 @@ def free_port(host="127.0.0.1"):
         return sock.getsockname()[1]
 
 
+def volume_inventory(engine):
+    """All volume names, including anonymous image-declared volumes."""
+    return set(command([engine, "volume", "ls", "--format", "{{.Name}}"]).stdout.splitlines())
+
+
+def loop_warnings(text):
+    """Match the runtime detector's WARN event, not a counter or quoted topic."""
+    return [line for line in text.splitlines() if re.search(
+        r"\bWARN\s+mqttxchange::route::router: suspected loop; recently published topic received on the same session;", line)]
+
+
 class Subscriber:
     """Capture hex payloads and subscriber-side timestamps; SUBACK is a barrier."""
     def __init__(self, stack, broker, topic, name, qos=1, retained_only=False):
@@ -148,6 +159,8 @@ class Stack:
         self.broker_image, self.keep = broker_image, keep
         self.prefix = "mqttx-e2e-" + uuid.uuid4().hex[:10]
         self.containers = []
+        self.children = []
+        self.volumes = set()
         self.brokers = {}
         self.ports = {}
         self.subscribers = []
@@ -165,6 +178,13 @@ class Stack:
 
     def engine_command(self, *args, **kwargs):
         return command([self.engine, *args], **kwargs)
+
+    def child(self, name):
+        """Register an isolated subcase before setup; the driver owns its cleanup."""
+        child = Stack(self.directory / name, self.engine, self.binary, self.image,
+                      self.broker_image, self.keep)
+        self.children.append(child)
+        return child
 
     def add_container(self, name, *args):
         # Register before run: timeout/interrupt may follow actual daemon creation.
@@ -371,14 +391,23 @@ class Stack:
             require(self.monitor_thread.is_alive(), "health monitor unexpectedly stopped")
 
     def finish(self):
+        errors = []
+        for child in reversed(self.children):
+            try:
+                child.finish()
+            except Exception as error:
+                errors.append(str(error))
         self.monitor_stop.set()
         if self.monitor_thread:
             self.monitor_thread.join(timeout=5)
             (self.directory / "health.json").write_text(json.dumps(self.samples))
-        errors = []
         # Always collect all owned logs, even after partial startup or an interrupt.
         for name in self.containers:
             try:
+                inspection = self.engine_command("inspect", name, check=False, timeout=5)
+                if inspection.returncode == 0:
+                    self.volumes.update(mount["Name"] for mount in json.loads(inspection.stdout)[0].get("Mounts", [])
+                                        if mount.get("Type") == "volume" and mount.get("Name"))
                 result = self.engine_command("logs", name, check=False, timeout=5)
                 (self.directory / f"{name}.log").write_text(result.stdout + result.stderr)
             except Exception as error:
@@ -390,6 +419,7 @@ class Stack:
                 errors.append(str(error))
         if self.keep:
             (self.directory / "keep.json").write_text(json.dumps({"engine": self.engine, "containers": self.containers,
+                "volumes": sorted(self.volumes),
                 "pid": self.process.pid if self.process else None, "http_port": self.http_port}, indent=2))
             print(f"--keep: stack retained; cleanup manifest: {self.directory / 'keep.json'}", flush=True)
         else:
@@ -403,9 +433,15 @@ class Stack:
 
             for name in reversed(self.containers):
                 try:
-                    self.engine_command("rm", "-f", name, timeout=10)
+                    self.engine_command("rm", "-f", "-v", name, timeout=10)
                 except Exception as error:
                     errors.append(str(error))
+            if self.containers:
+                remaining = set(self.engine_command("ps", "-a", "--format", "{{.Names}}").stdout.splitlines())
+                leaked_containers = remaining.intersection(self.containers)
+                leaked_volumes = volume_inventory(self.engine).intersection(self.volumes)
+                if leaked_containers or leaked_volumes:
+                    errors.append(f"owned resources remain: containers={sorted(leaked_containers)}, volumes={sorted(leaked_volumes)}")
         if self.process_log:
             self.process_log.close()
         require(not errors, f"cleanup/collection errors: {errors}")

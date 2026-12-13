@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Deterministic audit regressions; test doubles, never MQTT acceptance evidence."""
 import argparse
-import ast
 import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
@@ -33,15 +32,14 @@ def main():
 
     def warnings():
         loop = load(root / "check-loop-seed.py", "audit_loop")
-        # Evaluate the actual assignment from observe: old code falsely counts
-        # the INFO snapshot. No broker or 60-second diagnostic is rerun here.
-        tree = ast.parse((root / "check-loop-seed.py").read_text())
-        assignment = next(n for n in ast.walk(tree) if isinstance(n, ast.Assign)
-                          and any(isinstance(t, ast.Name) and t.id == "warnings" for t in n.targets))
-        source = "INFO snapshot suspected_loop: 0\nWARN suspected loop topic=test\nDEBUG suspected_loop=0\n"
-        value = eval(compile(ast.Expression(assignment.value), "warning-expression", "eval"),
-                     dict(vars(loop), stack=SimpleNamespace(log=lambda: source)))
-        assert value == ["WARN suspected loop topic=test"], f"counted {len(value)} lines, wanted only WARN"
+        # The compatibility entry point shares the discovered scenario's matcher.
+        # An INFO counter, wrong WARN event, or topic containing the phrase is not it.
+        event = ("WARN mqttxchange::route::router: suspected loop; recently published "
+                 "topic received on the same session; forwarding unchanged topic=test")
+        source = ("INFO snapshot suspected_loop: 0\nWARN counters suspected_loop: 0\n"
+                  'WARN mqttxchange::route::router: other topic="suspected loop"\n' + event)
+        value = loop.loop_warnings(source)
+        assert value == [event], f"counted {len(value)} lines, wanted only the detector WARN"
     check("loop warning excludes counter snapshots", warnings)
 
     def subscriber():
