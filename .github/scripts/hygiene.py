@@ -41,6 +41,14 @@ PLACEHOLDERS = {
 # exempt a path, line, constructor prefix, or arbitrary Rust expression: changing
 # the generator to a literal must restore the finding, even on this same line.
 RUNTIME_VALUES = {
+    # The e2e harness generates its broker password per run and then passes the
+    # variable around. Both expressions are matched whole, for the same reason as
+    # the Rust one below: a literal on either line must still be a finding.
+    "tests/e2e/lib.py": re.compile(
+        r'(?m)^[ \t]*self\.password = secrets\.token_hex\(24\)$'
+        r'|^[ \t]*credentials = \{"username": "fixture", "password": self\.password\}'
+        r' if auth else \{\}$'
+    ),
     "tests/lifecycle.rs": re.compile(
         r'(?m)^[ \t]*next\.brokers\[1\]\.password = '
         r'Some\(mqttxchange::config::secret::'
