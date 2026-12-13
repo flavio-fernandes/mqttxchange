@@ -58,17 +58,18 @@ def free_port():
 
 class Subscriber:
     """Capture hex payloads and subscriber-side timestamps; SUBACK is a barrier."""
-    def __init__(self, stack, broker, topic, name):
+    def __init__(self, stack, broker, topic, name, qos=1):
         self.stack = stack
         self.name = name
         self.rows = []
+        self.wire = []  # (QoS, retain) aligned with rows; keep byte transcript API.
         self.errors = []
         self.ready = threading.Event()
         self.changed = threading.Condition()
         self.raw = (stack.directory / f"{name}.log").open("w")
         argv = stack.client_command("mosquitto_sub", broker)
         argv[2] = "-t"  # PTY flushes the SUBACK debug line.
-        argv += ["-t", topic, "-q", "1", "-d", "-F", "MSG:%U\t%t\t%x",
+        argv += ["-t", topic, "-q", str(qos), "-d", "-F", "MSG:%U\t%q\t%r\t%t\t%x",
                  "-W", str(stack.subscriber_budget)]
         self.process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         text=True, bufsize=1, stdin=subprocess.DEVNULL)
@@ -95,8 +96,9 @@ class Subscriber:
                 self.ready.set()
             if line.startswith("MSG:"):
                 try:
-                    timestamp, topic, payload = line[4:].rstrip("\r\n").split("\t", 2)
+                    timestamp, qos, retain, topic, payload = line[4:].rstrip("\r\n").split("\t", 4)
                     with self.changed:
+                        self.wire.append((int(qos), int(retain)))
                         self.rows.append((float(timestamp), topic, bytes.fromhex(payload)))
                         self.changed.notify_all()
                 except ValueError as error:
@@ -167,8 +169,9 @@ class Stack:
         self.containers.append(name)
         self.engine_command("run", "-d", "--name", name, "--stop-timeout", "1", "--network", "host", *args)
 
-    def setup(self, count, rules, policies=None, extra_args=(), auth=False, log_level="info"):
+    def setup(self, count, rules, policies=None, extra_args=(), auth=False, log_level="info", tls=None):
         policies = policies or {}
+        self.tls = tls or {}
         if auth:
             self.password = secrets.token_hex(24)
             # Runtime-only credential; do not let subprocess errors print its argv.
@@ -186,13 +189,26 @@ class Stack:
             self.brokers[broker] = name
             config = self.directory / f"{broker}.conf"
             security = "allow_anonymous false\npassword_file /fixtures/passwords\n" if auth else "allow_anonymous true\n"
-            config.write_text(f"listener {port} 127.0.0.1\n{security}persistence false\nlog_type all\n")
+            transport = ""
+            if broker in self.tls:
+                transport = ("cafile /fixtures/ca.pem\ncertfile /fixtures/server.pem\n"
+                             "keyfile /fixtures/server.key\n")
+                if self.tls[broker]:
+                    transport += "require_certificate true\nuse_identity_as_username true\n"
+            config.write_text(f"listener {port} 127.0.0.1\n{security}{transport}"
+                              "persistence false\nlog_type all\nsys_interval 1\n")
             self.add_container(name, "-v", f"{config}:/mosquitto/config/mosquitto.conf:ro,z",
                                "-v", f"{self.directory}:/fixtures:ro,z", self.broker_image)
             credentials = {"username": "fixture", "password": self.password} if auth else {}
+            if broker in self.tls:
+                credentials["tls"] = {"ca_file": str(self.directory / "ca.pem")}
+                if self.tls[broker]:
+                    credentials["tls"].update(client_cert=str(self.directory / "client.pem"),
+                                              client_key=str(self.directory / "client.key"))
             configs.append(dict(name=broker, host="127.0.0.1", port=port,
                                 **credentials, **policies.get(broker, {})))
-        self.add_container(self.client, "--entrypoint", "tail", self.broker_image, "-f", "/dev/null")
+        self.add_container(self.client, "-v", f"{self.directory}:/fixtures:ro,z",
+                           "--entrypoint", "tail", self.broker_image, "-f", "/dev/null")
         for broker in self.brokers:
             wait_for(f"{broker} MQTT accepts QoS1 publication", lambda b=broker:
                      command(self.client_command("mosquitto_pub", b) + ["-t", "harness/ready", "-m", "ready", "-q", "1"],
@@ -219,8 +235,9 @@ class Stack:
                 stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
         else:
             self.app_container = self.prefix + f"-app-{self.generation}"
+            environment = [arg for name in getattr(self, "app_env_names", []) for arg in ("--env", name)]
             self.add_container(self.app_container, "-v", f"{self.directory}:{self.directory}:z",
-                               self.image, *self.app_args)
+                               *environment, self.image, *self.app_args)
 
     def stop_app(self):
         if self.binary:
@@ -260,7 +277,12 @@ class Stack:
         wait_for(f"bridge subscriptions acknowledged ({expected})", subscriptions_acknowledged, 20)
 
     def client_command(self, tool, broker):
-        return [self.engine, "exec", "-i", self.client, tool, "-h", "127.0.0.1", "-p", str(self.ports[broker])] + (
+        tls_args = []
+        if broker in getattr(self, "tls", {}):
+            tls_args = ["--cafile", "/fixtures/ca.pem"]
+            if self.tls[broker]:
+                tls_args += ["--cert", "/fixtures/client.pem", "--key", "/fixtures/client.key"]
+        return [self.engine, "exec", "-i", self.client, tool, "-h", "127.0.0.1", "-p", str(self.ports[broker]), *tls_args] + (
             ["-u", "fixture", "-P", self.password] if self.password else [])
 
     def publish(self, broker, topic, payloads):
@@ -269,8 +291,8 @@ class Stack:
         command(self.client_command("mosquitto_pub", broker) + ["-t", topic, "-q", "1", "-l"],
                 input="\n".join(values) + "\n", timeout=10)
 
-    def subscribe(self, broker, topic="#", name=None):
-        sub = Subscriber(self, broker, topic, name or broker)
+    def subscribe(self, broker, topic="#", name=None, qos=1):
+        sub = Subscriber(self, broker, topic, name or broker, qos)
         return sub
 
     def http(self, path):
