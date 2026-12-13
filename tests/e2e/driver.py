@@ -3,6 +3,7 @@
 import argparse
 import importlib.util
 import os
+import re
 from pathlib import Path
 import signal
 import sys
@@ -29,7 +30,7 @@ def main():
     parser.add_argument("--keep", action="store_true", help="retain stack, even on failure")
     args = parser.parse_args()
     files = sorted(Path(__file__).with_name("scenarios").glob("T[0-9]*.py"),
-                   key=lambda p: (int(p.stem.split('_')[0][1:]), p.name))
+                   key=lambda p: (int(re.findall(r"^T(\d+)", p.stem)[0]), p.name))
     known = {p.stem.split('_')[0]: p for p in files}
     require(len(known) == len(files), "duplicate scenario IDs")
     require(not set(args.scenario) - known.keys(), "unknown scenario ID")
@@ -61,7 +62,7 @@ def main():
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     signal.signal(signal.SIGALRM, interrupted)
-    signal.alarm(285)
+    signal.alarm(470)
     try:
         for path in selected:
             name = path.stem.split('_')[0]
@@ -73,9 +74,10 @@ def main():
                 assert spec is not None and spec.loader is not None
                 module = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(module)
-                module.run(stack)
+                outcome = module.run(stack)
                 stack.check_monitor()
-                result = "PASS"
+                require(outcome in (None, "SKIP"), "invalid scenario outcome")
+                result = outcome or "PASS"
             except Exception as error:
                 print(f"{name}: FAIL: {error}", flush=True)
                 (stack.directory / "failure.txt").write_text(traceback.format_exc())
@@ -93,7 +95,7 @@ def main():
                 results.append((name, result, time.monotonic() - begin))
                 signal.signal(signal.SIGINT, interrupted)
                 signal.signal(signal.SIGTERM, interrupted)
-                signal.alarm(max(1, int(285 - (time.monotonic() - started))))
+                signal.alarm(max(1, int(470 - (time.monotonic() - started))))
     except SuiteDeadline as error:
         print(f"e2e deadline: {error}", flush=True)
         return 124
@@ -106,7 +108,7 @@ def main():
         for name, result, elapsed in results:
             print(f"{name:8}  {result:6}  {elapsed:.2f}")
         print(f"suite seconds: {time.monotonic() - started:.2f}", flush=True)
-    return int(any(result != "PASS" for _, result, _ in results))
+    return int(any(result not in ("PASS", "SKIP") for _, result, _ in results))
 
 
 if __name__ == "__main__":

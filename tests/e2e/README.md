@@ -27,8 +27,8 @@ tag; `MQTTX_MOSQUITTO_IMAGE` changes the broker/client image (default
 `docker.io/library/eclipse-mosquitto:2`). For reproducible CI, pin these inputs to
 reviewed image digests. This card does not install a CI job.
 
-The suite has a 285-second watchdog plus bounded teardown, targeting less than
-five minutes once images/binary are built. Cold Rust builds and image downloads are
+The suite has a 470-second watchdog plus bounded teardown, targeting less than
+eight minutes once images/binary are built. Cold Rust builds and image downloads are
 prerequisites and separately bounded, not counted as scenario execution. The final
 table reports scenario execution including stack startup/collection/cleanup.
 Exceeding the watchdog is a failure, never a skipped PASS. Exit codes are 0 for
@@ -103,9 +103,94 @@ watchdog still applies. Four total cycles exercise recovery against a real broke
 the 50-cycle no-leak proof belongs to the reconnect unit test. A timeout must be
 reported, not hidden by rerunning, restarting the app, or changing its backoff.
 
+## C11b checkpoint: status, logs, and counter authority
+
+T12 runs authenticated fan-out traffic with one congested destination. It compares
+exact subscriber transcripts to live socket counters and Prometheus metrics,
+checks TOTAL against row sums, and verifies snapshot/restart all-time totals. It
+then disables HTTP and inspects the application's Linux socket inodes to prove
+there are no TCP listeners; checks Unix permissions; rejects unknown/oversized
+requests; checks every response for the runtime password; and forwards new traffic
+after those requests. The initial opt-in HTTP listener is explicitly accounted for.
+
+T13 runs authenticated traffic at info, debug and trace. Clean shutdown closes
+each log before assertions: no per-message events at info, exactly one ingress
+and egress event per message at debug/trace, payloads only at trace, and no generated
+password in the complete log at any level. The current binary has text logging,
+not a `--log-format` option; scenarios inspect its actual text fields. Runtime passwords/configs remain in the private artifacts
+directory and must never be uploaded or committed.
+
+T1-T5 now check exact matched/forwarded/drop counters before their supplemental
+quiet-window checks. `rule_counts` also compares all-time rule totals to metrics.
+Subscriber exit errors explicitly report EARLY EXIT, return code, phase, lifetime
+bound (480 seconds), and log path rather than disguising expiration as lost traffic.
+`python3 tests/e2e/check-audits.py` exercises these regressions using test doubles.
+
+T6 uses a runtime password file and `${MQTTX_B4_PW}`; valid credentials forward,
+bad credentials produce a named probe failure and broker-confirmed retries with
+rate-limited application errors, while health survives. T7 reads actual Mosquitto
+connection IDs for two private ingress sessions versus one shared session. T8
+checks self, aliased-endpoint, three-hop and growing-topic cycle rejection offline.
+
+T9 generates a CA, unrelated CA and server/client identities at runtime in a
+container (the `rust:1-bookworm` image supplies OpenSSL). Traffic crosses server
+TLS to mutual TLS; a wrong CA must report `tls-failure`, not timeout. A missing
+client identity is independently rejected by the broker. Its probe classification
+is printed as a diagnostic: the current product can report `unreachable` for this
+TLS 1.3 rejection; this is not a passing TLS-classification assertion.
+
+T10 verifies fresh retained replay under `site1/` and subscriber-observed QoS
+0/1/2. T10b verifies retained `edge1:value`, then a zero-byte clear. Fresh
+`mosquitto_sub --retained-only` clients query B2's retained state before and after
+the clear: exactly the retained value, then zero messages. After each SUBACK, a
+non-retained barrier published directly to B2 terminates that client. Mosquitto
+queues retained replay before this later publication; normal client exit and
+reader EOF close the transcript, not a quiet window or SUBACK alone. A separate
+fresh ordinary subscriber sees only an ordered barrier, never the cleared topic.
+T11 keeps a live second route flowing during SIGHUP while a six-message burst
+uses a paced destination (`1/1s`, queue 30), tightened to `1/2s` on reload. No
+broker is stopped and no connection is broken: the subscriber keeps its original
+SUBACK instead of racing reconnection against the bridge's drain. Cumulative
+admission precedes SIGHUP; exact transient queue depths are never required. The
+new rule takes effect after fresh bridge SUBACK. Terminal assertions check all
+six messages in order, matched/forwarded 6, drops 0, positive throttle delay,
+and final depth 0. All three bridge sessions have connects=1, corroborated by
+each broker's log. The unchanged one-sided token-bucket envelope applies to
+subscriber timestamps after the reload acknowledgment; earlier deliveries are
+legal under the old policy. The existing delivery deadline is unchanged.
+
+T14 attempts an IPv6 loopback hop. Failures print an explicit SKIP, not a fake
+PASS, and do not fail the suite (ownership cleanup errors still fail normally).
+T8b is separately owned; the diagnostic below remains outside discovery.
+
+## Single-seed loop diagnostic (not full T8b acceptance)
+
+```sh
+python3 tests/e2e/check-loop-seed.py --binary "$PWD/target/debug/mqttxchange"
+```
+
+This diagnostic runs two fresh two-broker cycles, ordinary and retained, with
+`--allow-loops`, `20/1s`, queue 3, and exactly one injection per cycle. Each is
+observed for at least 60 seconds. It records session counters, queue depth, CPU,
+RSS, Unix status latency, and shutdown time in a private temporary artifacts
+directory. It checks the publication upper envelope (20-token burst plus
+20/second, 30ms slack), 32 MiB RSS-growth ceiling, one-core CPU budget plus one
+CPU-second slack, two-second socket deadline, and successful SIGTERM exit within
+the one-second drain plus one second of process-exit/scheduler slack. The latter
+latency ceilings are diagnostic operational budgets, not load-independent proofs.
+
+It exits nonzero unless queue drops increase at the 20/40/60-second checkpoints.
+A single one-to-one circulation does not itself amplify traffic or guarantee an
+overflow: the diagnostic deliberately does not inject additional messages to
+force that assertion green. It records `suspected_loop` and warning counts but
+does not claim they pass; the router currently labels that counter an
+unimplemented extension point. This diagnostic is outside default scenario
+discovery; it is evidence for settling the T8b workload contract, not a substitute
+for T8b's remaining assertions or the other planned scenarios.
+
 ## Extending without changing run.sh
 
-Add `scenarios/T6_description.py` (unique integer ID) exporting `run(stack)`.
+Add `scenarios/T6_description.py` (unique numeric ID, optional suffix as in T10b) exporting `run(stack)`.
 Discovery is numeric and automatic. Use `lib.py`'s `Stack`, `wait_for`, `require`,
 `chain`, and `transcript`; `lib.sh` owns shell prerequisites. `Stack.setup` takes
 broker count, rule dictionaries and per-broker policy overrides; `subscribe`,

@@ -8,12 +8,16 @@ lint() {
 }
 test_suite() { cargo test --locked --all-features; }
 secrets() { cargo build --locked; scripts/check-secrets.sh; }
+# The same leak detector CI runs. It lived only in CI until 2026-12-13, when a tracked
+# file tripped it after ci-local.sh had already passed: a worker could not have caught it.
+hygiene() { python3 .github/scripts/test_hygiene.py; python3 .github/scripts/hygiene.py; }
 e2e() { cargo test --locked --all-features --test mqtt_sessions -- --nocapture; }
 case "$mode" in
     lint) lint ;;
     test) test_suite ;;
     secrets) secrets ;;
     e2e) e2e ;;
-    all) lint; test_suite; secrets; e2e ;;
-    *) printf 'usage: scripts/ci-local.sh [lint|test|secrets|e2e|all]\n' >&2; exit 2 ;;
+    hygiene) hygiene ;;
+    all) lint; test_suite; secrets; hygiene; e2e ;;
+    *) printf 'usage: scripts/ci-local.sh [lint|test|secrets|hygiene|e2e|all]\n' >&2; exit 2 ;;
 esac
