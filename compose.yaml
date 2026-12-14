@@ -35,10 +35,9 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    tmpfs:
-      - /run/mqttxchange:uid=10001,gid=10001,mode=0700
     volumes:
       - ./examples/compose:/etc/mqttxchange:ro,z
+      - socket:/run/mqttxchange
       - status:/var/lib/mqttxchange
     depends_on:
       broker-a:
@@ -57,4 +56,5 @@ services:
         condition: service_healthy
 
 volumes:
+  socket:
   status:

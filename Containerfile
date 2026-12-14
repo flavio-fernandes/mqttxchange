@@ -14,7 +14,8 @@ RUN apk add --no-cache ca-certificates \
     && addgroup -g 10001 mqttxchange \
     && adduser -D -H -u 10001 -G mqttxchange mqttxchange \
     && mkdir -p /etc/mqttxchange /run/mqttxchange /var/lib/mqttxchange \
-    && chown 10001:10001 /run/mqttxchange /var/lib/mqttxchange
+    && chown 10001:10001 /run/mqttxchange /var/lib/mqttxchange \
+    && chmod 0750 /run/mqttxchange /var/lib/mqttxchange
 COPY --from=build /src/target/x86_64-unknown-linux-musl/release/mqttxchange /usr/local/bin/mqttxchange
 USER 10001:10001
 HEALTHCHECK --interval=5s --timeout=3s --start-period=10s --retries=3 \

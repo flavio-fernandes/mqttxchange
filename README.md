@@ -57,8 +57,11 @@ The default command expects `brokers.example.yaml` and `rules.example.yaml` unde
 `/etc/mqttxchange`, mounted **read-only**. The Compose examples live in
 [`examples/compose`](examples/compose). It also requires:
 
-- A writable **tmpfs at `/run/mqttxchange`**, UID/GID 10001 and mode 0700, for the
-  status socket. The socket must not survive a container restart.
+- A writable **named volume at `/run/mqttxchange`**, UID/GID 10001 and mode 0750,
+  for the status socket. Docker and Podman seed a fresh volume with the image's
+  directory ownership; this avoids engine-specific tmpfs ownership options.
+  Graceful shutdown removes the socket; startup replaces only a confirmed stale
+  socket after an unclean exit. Do not share this volume between bridge instances.
 - A writable **volume at `/var/lib/mqttxchange`**, owned by UID/GID 10001, for atomic
   status snapshots (`status.yaml`). Compose initializes a named volume from the
   image's owned directory; pre-existing volumes/bind mounts need that ownership.

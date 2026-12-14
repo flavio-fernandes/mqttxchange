@@ -95,6 +95,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build static musl image (never publish)
         run: docker build -f Containerfile -t localhost/mqttxchange:local .
+      - name: Check the runtime verifier's failure paths
+        run: python3 -m unittest discover -s tests/containers -p 'test_*.py'
       - name: Prove the Compose quickstart and container hardening
         run: python3 tests/containers/check.py docker
 
