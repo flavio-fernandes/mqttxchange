@@ -57,6 +57,13 @@ enum Closing {
     Closed,
 }
 
+#[derive(PartialEq, Eq)]
+enum Connection {
+    Disconnected,
+    Connected,
+    Ready,
+}
+
 /// Poll-driven real transport. Always poll ingress, including output-only sessions:
 /// it drives ACKs, keepalive, reconnect timers and subscription readiness.
 /// Dropping this value cancels its socket and every outstanding operation.
@@ -72,7 +79,7 @@ pub struct MqttSession {
     next: Option<NextEvent>,
     retry: Option<Pin<Box<Sleep>>>,
     backoff: Backoff,
-    ready: bool,
+    connection: Connection,
     stats: Bookkeeping,
     waker: Option<Waker>,
     failure: Option<&'static str>,
@@ -114,7 +121,7 @@ impl MqttSession {
             next: None,
             retry: None,
             backoff: Backoff::default(),
-            ready: false,
+            connection: Connection::Disconnected,
             stats: Bookkeeping::default(),
             waker: None,
             failure: None,
@@ -128,7 +135,12 @@ impl MqttSession {
     /// True only after the whole filter union has been acknowledged at `QoS` 2.
     #[must_use]
     pub fn ready(&self) -> bool {
-        self.ready
+        self.connection == Connection::Ready && self.desired_filters.is_none()
+    }
+    /// True after CONNACK, including while waiting for subscription grants.
+    #[must_use]
+    pub fn is_connected(&self) -> bool {
+        self.connection != Connection::Disconnected
     }
     /// Actual event-loop gauges plus bounded admission accounting.
     #[must_use]
@@ -166,7 +178,7 @@ impl MqttSession {
             self.unsubscribe.clear();
             return;
         }
-        if !self.ready {
+        if self.connection != Connection::Ready {
             return;
         }
         let Some(filters) = &self.desired_filters else {
@@ -191,7 +203,11 @@ impl MqttSession {
             return;
         }
         if let Some(filters) = self.desired_filters.take() {
-            self.ready = filters.is_empty();
+            self.connection = if filters.is_empty() {
+                Connection::Ready
+            } else {
+                Connection::Connected
+            };
             self.filters = filters;
         }
     }
@@ -233,11 +249,11 @@ impl MqttSession {
         }
     }
     fn failed(&mut self, kind: &'static str, reason: Option<&'static str>) {
+        self.connection = Connection::Disconnected;
         if self.closing != Closing::Open {
             self.closing = Closing::Closed;
             self.next = None;
             self.client = None;
-            self.ready = false;
             return;
         }
         let now = Instant::now();
@@ -272,7 +288,6 @@ impl MqttSession {
         // are clean sessions; drop the future, socket, packet IDs AND channel.
         self.next = None;
         self.client = None;
-        self.ready = false;
         self.stats = Bookkeeping {
             resets: self.stats.resets.saturating_add(1),
             ..Bookkeeping::default()
@@ -282,7 +297,7 @@ impl MqttSession {
         self.wake();
     }
     fn connected(&mut self) {
-        self.ready = true;
+        self.connection = Connection::Ready;
         tracing::info!(broker = %self.broker, session = %self.session, suppressed = self.suppressed, "subscriptions acknowledged; publish admission enabled");
         self.suppressed = 0;
         self.failure = None;
@@ -291,12 +306,13 @@ impl MqttSession {
     fn event(&mut self, event: Event) -> Result<Option<Message>, &'static str> {
         match event {
             Event::Outgoing(rumqttc::Outgoing::Disconnect) => {
+                self.connection = Connection::Disconnected;
                 self.closing = Closing::Closed;
                 self.next = None;
                 self.client = None;
-                self.ready = false;
             }
             Event::Incoming(Packet::ConnAck(ack)) => {
+                self.connection = Connection::Connected;
                 self.peer_max_packet_bytes = ack
                     .properties
                     .and_then(|p| p.max_packet_size)
@@ -410,7 +426,7 @@ impl Egress for MqttSession {
         message: &Message,
     ) -> Poll<Result<(), TransportError>> {
         self.waker = Some(cx.waker().clone());
-        if !self.ready || self.stats.admitted >= usize::from(WINDOW) {
+        if !self.ready() || self.stats.admitted >= usize::from(WINDOW) {
             return Poll::Pending;
         }
         if message.topic.is_empty()

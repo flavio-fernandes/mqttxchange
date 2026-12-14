@@ -481,6 +481,9 @@ a YAML field.
 
 Counters are available via `Router::stats()`, `status --json` and `/metrics`:
 
+`/readyz` ready means subscribed and able to forward, not merely connected: ingress sessions require their full QoS 2 SUBACK after connect, reconnect or filter changes; egress-only sessions are ready on CONNACK.
+The `ready` session gauge reflects that state; `connected_since` and connection counters track CONNACK independently. `/healthz` remains 200 while event loops are alive, including broker outages.
+
 | Scope | Counters/gauges |
 |---|---|
 | Rule | `matched` at receive before ingress shedding; `forwarded` on accepted publish; `throttled_delayed` once when an entry first waits at a gate's head (can count once in each direction); `dropped_queue_full` at either gate; `publish_errors` on each failed admission; `dropped_topic_too_long`; `retained_prefix_suppressed` only for a nonempty prefix; optional `last_forwarded_at`, `last_drop_at` in Unix milliseconds |

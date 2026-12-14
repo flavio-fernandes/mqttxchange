@@ -253,8 +253,17 @@ fn response(path: &str, report: &Report) -> Result<(&'static str, &'static str, 
             let missing: Vec<_> = report
                 .sessions
                 .iter()
-                .filter(|s| !s.removed && s.since_boot.connected_since.is_none())
-                .map(|s| format!("{:?}", s.identity))
+                .filter(|s| !s.removed)
+                .filter_map(|s| {
+                    let reason = if s.since_boot.connected_since.is_none() {
+                        "disconnected"
+                    } else if !s.since_boot.ready {
+                        "connected but not subscribed"
+                    } else {
+                        return None;
+                    };
+                    Some(format!("{:?}: {reason}", s.identity))
+                })
                 .collect();
             if missing.is_empty() {
                 ("200 OK", "text/plain", "ready\n".to_owned())
@@ -262,7 +271,7 @@ fn response(path: &str, report: &Report) -> Result<(&'static str, &'static str, 
                 (
                     "503 Service Unavailable",
                     "text/plain",
-                    format!("disconnected: {}\n", missing.join(", ")),
+                    format!("not ready: {}\n", missing.join(", ")),
                 )
             }
         }
@@ -337,7 +346,7 @@ pub fn metrics(report: &Report) -> Result<String, Error> {
         for key in fields.keys() {
             let field = key.as_str().ok_or(Error::Snapshot)?;
             let timestamp = field.ends_with("_at") || field == "connected_since";
-            let gauge = timestamp || field.ends_with("_depth");
+            let gauge = timestamp || field.ends_with("_depth") || field == "ready";
             let suffix = if timestamp {
                 "_milliseconds"
             } else if gauge {
@@ -356,6 +365,8 @@ pub fn metrics(report: &Report) -> Result<String, Error> {
                 // Missing timestamps are zero (never happened), not absent series.
                 let value = if value.is_null() {
                     0
+                } else if let Some(value) = value.as_bool() {
+                    u64::from(value)
                 } else {
                     value.as_u64().ok_or(Error::Snapshot)?
                 };
