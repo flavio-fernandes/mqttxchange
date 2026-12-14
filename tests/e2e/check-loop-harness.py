@@ -9,7 +9,7 @@ import tempfile
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from lib import command, require, volume_inventory
+from lib import DEFAULT_BROKER_IMAGE, command, require, volume_inventory
 
 
 def load(path):
@@ -36,7 +36,7 @@ def warnings(path):
 def cleanup(path):
     module = load(path)
     engine = os.environ.get("CONTAINER_ENGINE", "podman")
-    image = os.environ.get("MQTTX_MOSQUITTO_IMAGE", "docker.io/library/eclipse-mosquitto:2")
+    image = os.environ.get("MQTTX_MOSQUITTO_IMAGE", DEFAULT_BROKER_IMAGE)
     before = volume_inventory(engine)
     with tempfile.TemporaryDirectory(prefix="mqttx-cleanup-") as temporary:
         stack = module.Stack(Path(temporary), engine, None, "", image)

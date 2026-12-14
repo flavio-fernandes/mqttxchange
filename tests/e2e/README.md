@@ -26,8 +26,24 @@ Missing Podman falls back to Docker; missing both is an explicit error. `MQTTX_B
 must execute on this host (including its libc). Without it, the Containerfile builds
 with `--locked --release --features http-metrics`. `MQTTX_IMAGE` changes the image
 tag; `MQTTX_MOSQUITTO_IMAGE` changes the broker/client image (default
-`docker.io/library/eclipse-mosquitto:2`). For reproducible CI, pin these inputs to
-reviewed image digests. CI runs this same complete harness, including T8b.
+`docker.io/library/eclipse-mosquitto@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4`,
+the Mosquitto 2.1.4 multi-platform index). Broker and client use the same pinned
+bytes per platform. Digest updates are deliberate commits; custom overrides
+should also use a reviewed digest. CI runs this same complete harness, including
+T8b, under `umask 077`.
+
+Fixture permissions do not depend on the caller's umask: broker `.conf` and
+`rules.yaml` files are explicitly 0644 (settings and paths, no credentials).
+`brokers.yaml` can contain credentials and is explicitly 0600, including rewrites;
+the host app and the root-running test app image both read it as its host owner.
+The run's artifact root is 0700. Existing Mosquitto password-hash and disposable
+TLS leaf-file modes remain unchanged at 0644 for the broker UID; CA private keys
+and `file:` credential files retain 0600. Never upload these generated fixtures.
+`python3 tests/e2e/check-fixtures.py` checks strict/permissive umasks and credential
+protection; `--live` additionally checks the config bind mount as container UID
+1883. That probe deliberately starts unprivileged: the image's default entrypoint
+starts as root on some hosts and can read a 0600 config before dropping privileges.
+Thus a passing default-root local run alone does not prove config portability.
 
 `budgets.py` is the executable timing specification: the ordinary suite has a
 cumulative 12-minute (720-second) watchdog; T8b has a separate 4-minute

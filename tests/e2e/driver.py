@@ -11,7 +11,7 @@ import tempfile
 import time
 import traceback
 
-from lib import Stack, command, require, volume_inventory
+from lib import DEFAULT_BROKER_IMAGE, Stack, command, require, volume_inventory
 from budgets import PHASE_SECONDS
 
 
@@ -77,12 +77,13 @@ def main():
     require("--metrics-listen" in help_text,
             "binary lacks http-metrics; build with cargo build --locked --features http-metrics")
     # Pull before starting the suite deadline. No MQTT client is installed on the host.
-    broker_image = os.environ.get("MQTTX_MOSQUITTO_IMAGE", "docker.io/library/eclipse-mosquitto:2")
+    broker_image = os.environ.get("MQTTX_MOSQUITTO_IMAGE", DEFAULT_BROKER_IMAGE)
 
     if command([engine, "image", "inspect", broker_image], check=False).returncode:
         command([engine, "pull", broker_image], timeout=180, visible=True)
     base = Path(os.environ.get("E2E_ARTIFACTS", tempfile.mkdtemp(prefix="mqttx-e2e-"))).resolve()
     base.mkdir(parents=True, exist_ok=True)
+    base.chmod(0o700)  # Generated credentials stay private on the host.
     print(f"artifacts: {base}", flush=True)
     results = []
     before_volumes = volume_inventory(engine)

@@ -83,6 +83,7 @@ jobs:
         run: cargo build --locked --features http-metrics
       - name: Check watchdog accounting and diagnostics
         run: |
+          python3 tests/e2e/check-fixtures.py
           python3 tests/e2e/check-deadline.py
           python3 tests/e2e/check-loop-harness.py budgets
       - name: Run the same E2E harness as local development
@@ -90,7 +91,7 @@ jobs:
           CONTAINER_ENGINE: podman
           MQTTX_BIN: target/debug/mqttxchange
           E2E_ARTIFACTS: target/e2e
-        run: tests/e2e/run.sh
+        run: umask 077; tests/e2e/run.sh
       - name: Upload failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v4

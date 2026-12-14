@@ -17,6 +17,17 @@ import time
 import uuid
 
 
+# Mosquitto 2.1.4 multi-platform index; updates require a reviewed commit.
+DEFAULT_BROKER_IMAGE = "docker.io/library/eclipse-mosquitto@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4"
+
+
+def write_fixture(path, text, mode):
+    """Set an explicit mode before writing; never inherit the caller's umask."""
+    with path.open("w") as output:
+        os.fchmod(output.fileno(), mode)
+        output.write(text)
+
+
 def require(condition, message):
     if not condition:
         raise AssertionError(message)
@@ -218,8 +229,10 @@ class Stack:
                              "keyfile /fixtures/server.key\n")
                 if self.tls[broker]:
                     transport += "require_certificate true\nuse_identity_as_username true\n"
-            config.write_text(f"listener {port} {host}\n{security}{transport}"
-                              "persistence false\nlog_type all\nsys_interval 1\n")
+            # Contains listener settings and paths, never credential values.
+            # A bind-mounted host-owned file must also be readable by uid 1883.
+            write_fixture(config, f"listener {port} {host}\n{security}{transport}"
+                          "persistence false\nlog_type all\nsys_interval 1\n", 0o644)
             self.add_container(name, "-v", f"{config}:/mosquitto/config/mosquitto.conf:ro,z",
                                "-v", f"{self.directory}:/fixtures:ro,z", self.broker_image)
             credentials = {"username": "fixture", "password": self.password} if auth else {}
@@ -236,8 +249,10 @@ class Stack:
             wait_for(f"{broker} MQTT accepts QoS1 publication", lambda b=broker:
                      command(self.client_command("mosquitto_pub", b) + ["-t", "harness/ready", "-m", "ready", "-q", "1"],
                              timeout=3, check=False).returncode == 0)
-        (self.directory / "brokers.yaml").write_text(json.dumps({"brokers": configs}))
-        (self.directory / "rules.yaml").write_text(json.dumps({"rules": rules}))
+        # brokers.yaml can contain credentials. The host app and the test app
+        # image (container root, mapped to the host owner) can read mode 0600.
+        write_fixture(self.directory / "brokers.yaml", json.dumps({"brokers": configs}), 0o600)
+        write_fixture(self.directory / "rules.yaml", json.dumps({"rules": rules}), 0o644)
         runtime = self.directory / "runtime"
         runtime.mkdir(mode=0o750)
         # Brokers now demonstrably listen: allocating HTTP earlier lets our own
