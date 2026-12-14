@@ -107,7 +107,9 @@ async fn query(server: &mut Server, path: &str, report: Report) -> String {
             async {
                 let mut socket = TcpStream::connect(address).await.unwrap();
                 socket
-                    .write_all(format!("GET {path} HTTP/1.1\r\nHost: test.invalid\r\n\r\n").as_bytes())
+                    .write_all(
+                        format!("GET {path} HTTP/1.1\r\nHost: test.invalid\r\n\r\n").as_bytes(),
+                    )
                     .await
                     .unwrap();
                 socket.shutdown().await.unwrap();
@@ -177,7 +179,11 @@ async fn readiness_waits_for_suback_on_startup_and_reconnect() {
     probes(&runtime, &mut http, true, "ready").await;
     drop(input);
     until(&mut runtime, |r| {
-        r.router().stats().sessions.iter().any(|s| s.disconnects == 1)
+        r.router()
+            .stats()
+            .sessions
+            .iter()
+            .any(|s| s.disconnects == 1)
     })
     .await;
     probes(&runtime, &mut http, false, "disconnected").await;
