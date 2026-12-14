@@ -5,13 +5,15 @@ Run after building localhost/mqttxchange:local. Supports Docker Compose and Podm
 Compose without relying on their different JSON `compose ps` formats.
 """
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import time
 
 
-PROJECT = "mqttx-container-check"
+# Allow isolated proofs without deleting another run's retained evidence.
+PROJECT = os.environ.get("COMPOSE_PROJECT_NAME", "mqttx-container-check")
 SERVICES = ("broker-a", "broker-b", "mqttxchange", "demo")
 
 
