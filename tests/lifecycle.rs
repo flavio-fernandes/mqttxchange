@@ -881,5 +881,8 @@ async fn wait_log(path: &std::path::Path, marker: &str, previous: usize) {
 
 #[cfg(unix)]
 fn log_count(path: &std::path::Path, marker: &str) -> usize {
-    std::fs::read_to_string(path).unwrap().matches(marker).count()
+    std::fs::read_to_string(path)
+        .unwrap()
+        .matches(marker)
+        .count()
 }
