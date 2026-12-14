@@ -11,11 +11,29 @@ import tempfile
 import time
 import traceback
 
-from lib import Stack, command, require
+from lib import Stack, command, require, volume_inventory
 
 
 class SuiteDeadline(KeyboardInterrupt):
     """Escape scenario error handling but still run unconditional cleanup."""
+
+
+class Budgets:
+    """Independent cumulative ordinary-suite and T8b soak wall-time budgets."""
+    def __init__(self):
+        self.remaining = {"ordinary": 470.0, "T8b": 180.0}
+
+    def group(self, name):
+        return "T8b" if name == "T8b" else "ordinary"
+
+    def allowance(self, name):
+        value = self.remaining[self.group(name)]
+        if value <= 0:
+            raise SuiteDeadline(f"{self.group(name)} budget exhausted")
+        return value
+
+    def charge(self, name, elapsed):
+        self.remaining[self.group(name)] -= elapsed
 
 
 def interrupted(signum, _frame):
@@ -58,14 +76,18 @@ def main():
     base.mkdir(parents=True, exist_ok=True)
     print(f"artifacts: {base}", flush=True)
     results = []
+    before_volumes = volume_inventory(engine)
+    before_containers = set(command([engine, "ps", "-a", "--filter", "name=mqttx-e2e-",
+                                     "--format", "{{.Names}}"]).stdout.splitlines())
     started = time.monotonic()
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     signal.signal(signal.SIGALRM, interrupted)
-    signal.alarm(470)
+    budgets = Budgets()
     try:
         for path in selected:
             name = path.stem.split('_')[0]
+            signal.setitimer(signal.ITIMER_REAL, budgets.allowance(name))
             stack = Stack(base / name, engine, binary, image, broker_image, args.keep)
             begin = time.monotonic()
             result = "FAIL"
@@ -84,7 +106,7 @@ def main():
             finally:
                 # An interrupt during cleanup must not strand the remaining stack.
                 # Every cleanup operation already has its own short deadline.
-                signal.alarm(0)
+                signal.setitimer(signal.ITIMER_REAL, 0)
                 signal.signal(signal.SIGINT, signal.SIG_IGN)
                 signal.signal(signal.SIGTERM, signal.SIG_IGN)
                 try:
@@ -92,10 +114,16 @@ def main():
                 except Exception as error:
                     result = "FAIL"
                     print(f"{name}: cleanup/collection FAIL: {error}", flush=True)
-                results.append((name, result, time.monotonic() - begin))
+                elapsed = time.monotonic() - begin
+                budgets.charge(name, elapsed)
+                if budgets.remaining[budgets.group(name)] <= 0:
+                    result = "FAIL"
+                results.append((name, result, elapsed))
                 signal.signal(signal.SIGINT, interrupted)
                 signal.signal(signal.SIGTERM, interrupted)
-                signal.alarm(max(1, int(470 - (time.monotonic() - started))))
+            # Cleanup is uninterruptible but charged to the same budget. A final
+            # scenario that overruns during cleanup must not silently pass.
+            budgets.allowance(name)
     except SuiteDeadline as error:
         print(f"e2e deadline: {error}", flush=True)
         return 124
@@ -103,11 +131,23 @@ def main():
         print(f"e2e interrupted: {error}", flush=True)
         return 130
     finally:
-        signal.alarm(0)
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        if not args.keep:
+            after_volumes = volume_inventory(engine)
+            after_containers = set(command([engine, "ps", "-a", "--filter", "name=mqttx-e2e-",
+                                            "--format", "{{.Names}}"]).stdout.splitlines())
+            clean = after_volumes == before_volumes and after_containers == before_containers
+            print(f"cleanup: containers before={len(before_containers)} after={len(after_containers)}; "
+                  f"volumes before={len(before_volumes)} after={len(after_volumes)}; "
+                  f"{'PASS' if clean else 'FAIL'}", flush=True)
+            if not clean:
+                results.append(("cleanup", "FAIL", 0))
         print("\nSCENARIO  RESULT  SECONDS")
         for name, result, elapsed in results:
             print(f"{name:8}  {result:6}  {elapsed:.2f}")
         print(f"suite seconds: {time.monotonic() - started:.2f}", flush=True)
+        print(f"budget seconds: ordinary={470 - budgets.remaining['ordinary']:.2f}/470; "
+              f"T8b={180 - budgets.remaining['T8b']:.2f}/180", flush=True)
     return int(any(result not in ("PASS", "SKIP") for _, result, _ in results))
 
 

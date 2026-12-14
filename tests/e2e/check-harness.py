@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import tempfile
 
-from lib import command, require, wait_for
+from lib import command, require, wait_for, volume_inventory
 
 
 def main():
@@ -23,7 +23,8 @@ def main():
     base_env = dict(os.environ, MQTTX_BIN=str(Path(args.binary).resolve()))
 
     def containers():
-        return set(command([engine, "ps", "-a", "--filter", "name=mqttx-e2e-", "--format", "{{.Names}}"]).stdout.splitlines())
+        return (set(command([engine, "ps", "-a", "--filter", "name=mqttx-e2e-", "--format", "{{.Names}}"]).stdout.splitlines()),
+                volume_inventory(engine))
 
     before = containers()
     env = dict(base_env, MQTTX_BIN=str(Path(args.no_http_binary).resolve()))
@@ -50,7 +51,7 @@ def main():
     finally:
         os.kill(kept["pid"], signal.SIGTERM)
         for name in reversed(kept["containers"]):
-            command([engine, "rm", "-f", name], timeout=10)
+            command([engine, "rm", "-f", "-v", name], timeout=10)
     require(containers() == before, "kept-stack cleanup leaked containers")
 
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGALRM):
