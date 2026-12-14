@@ -1,0 +1,37 @@
+[Unit]
+Description=MQTT broker exchange
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=notify
+User=ff
+Group=ff
+EnvironmentFile=-/etc/mqttxchange/mqttxchange.env
+ExecStart=/usr/local/bin/mqttxchange --brokers /etc/mqttxchange/brokers.yaml --rules /etc/mqttxchange/rules.yaml --status-socket /run/mqttxchange/status.sock --status-file /var/lib/mqttxchange/status.yaml
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=5
+WatchdogSec=60
+TimeoutStopSec=30
+RuntimeDirectory=mqttxchange
+RuntimeDirectoryMode=0750
+StateDirectory=mqttxchange
+StateDirectoryMode=0750
+UMask=0027
+
+# All directives below are supported by systemd 237 (Ubuntu 18.04).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryMax=512M
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
