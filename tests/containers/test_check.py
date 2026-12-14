@@ -24,6 +24,7 @@ class ContainerChecks(unittest.TestCase):
     def test_unhealthy_stopped_and_missing_health_fail(self):
         for state in ({"Running": False, "Health": {"Status": "healthy"}},
                       {"Running": True, "Health": {"Status": "unhealthy"}},
+                      {"Running": True, "Health": {"Status": ""}},
                       {"Running": True}):
             with self.subTest(state=state), patch.object(check, "inspect", return_value={"State": state}):
                 with self.assertRaisesRegex(RuntimeError, "mqttx-container-check/broker-b"):

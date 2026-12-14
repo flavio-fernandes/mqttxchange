@@ -45,7 +45,7 @@ def healthy(engine, service, cid):
     # Inspect the engine, not Compose's exit code: older providers mask failures.
     while True:
         state = inspect(engine, cid)["State"]
-        health = state.get("Health", {}).get("Status", "missing")
+        health = state.get("Health", {}).get("Status") or "missing"
         if not state["Running"] or health in ("unhealthy", "missing"):
             raise RuntimeError(f"{PROJECT}/{service}: running={state['Running']} health={health}")
         if health == "healthy":

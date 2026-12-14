@@ -67,6 +67,8 @@ The default command expects `brokers.example.yaml` and `rules.example.yaml` unde
   image's owned directory; pre-existing volumes/bind mounts need that ownership.
 - The loopback listener **`--metrics-listen 127.0.0.1:9090`**. BusyBox `wget` checks
   `/healthz`; `/readyz` additionally requires active forwarding subscriptions.
+  Compose declares this healthcheck explicitly too, since OCI image conversion
+  can omit the Containerfile's healthcheck metadata.
 
 Check health without publishing HTTP:
 
