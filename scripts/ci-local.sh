@@ -59,6 +59,7 @@ hygiene() {
     step hygiene '^hygiene:' -- python3 .github/scripts/hygiene.py
 }
 e2e() {
+    step broker-diagnostics '^broker diagnostics' -- python3 tests/e2e/check-broker-diagnostics.py
     step fixtures '^fixture' -- python3 tests/e2e/check-fixtures.py
     step deadline '^deadline|^independent' -- python3 tests/e2e/check-deadline.py
     step budgets '^independent' -- python3 tests/e2e/check-loop-harness.py budgets
