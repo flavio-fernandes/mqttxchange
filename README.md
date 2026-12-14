@@ -14,11 +14,73 @@ Two small YAML files, one static binary, and nothing to change on any broker.
 
 > ### 🚧 Status: early development
 >
-> The design is settled and the code is landing piece by piece toward **v0.1.0**. It is not usable
-> yet — there is no release to install, and `main` is a work in progress. The configuration
-> format below is final, so if the idea is useful to you, the shape of it won't move under you.
->
-> Watch the repo if you'd like to know when v0.1.0 ships.
+> Working toward **v0.1.0**. There is no published release or container image yet;
+> build from source with the quickstart below. `main` is still in development.
+
+## Quickstart: watch a message cross two brokers
+
+From a clone of this repository, with Docker and Compose installed:
+
+```sh
+docker compose up --build
+```
+
+Or use **`podman compose up --build`** with Podman and a Compose provider installed.
+No configuration editing, credentials, host broker, or second terminal is needed.
+The bundled `demo` service publishes to broker A and prints the message received
+from broker B after mqttxchange changes its topic and payload:
+
+```text
+bridged/demo/hello edge:hello
+demo: PASS (broker-a -> mqttxchange -> broker-b)
+```
+
+Allow several minutes for the **first** Rust/musl build and image downloads.
+With images built, the demo is designed to finish within a minute; it waits for
+broker health and uses retained QoS 1 delivery rather than a startup sleep.
+The demo exits successfully while the bridge and brokers keep running. Ctrl-C
+stops the foreground stack; `docker compose down` (or `podman compose down`)
+removes its containers. Add `--volumes` to discard persisted status counters.
+No broker or metrics port is published to your host. The anonymous, plaintext
+brokers are isolated demo services, **not a production security configuration**.
+
+### Container operation
+
+The [Containerfile](Containerfile) builds a static **x86-64 musl** binary with
+`http-metrics`, using a multi-stage build and an Alpine runtime. This image targets
+x86-64; other architectures need x86-64 emulation or a different build target.
+Nothing is pushed to a registry. Compose runs UID/GID **10001**, drops **all
+capabilities**, sets **no-new-privileges**, and makes the root filesystem read-only.
+These are runtime restrictions: enforce them too if you run the image without Compose.
+
+The default command expects `brokers.example.yaml` and `rules.example.yaml` under
+`/etc/mqttxchange`, mounted **read-only**. The Compose examples live in
+[`examples/compose`](examples/compose). It also requires:
+
+- A writable **tmpfs at `/run/mqttxchange`**, UID/GID 10001 and mode 0700, for the
+  status socket. The socket must not survive a container restart.
+- A writable **volume at `/var/lib/mqttxchange`**, owned by UID/GID 10001, for atomic
+  status snapshots (`status.yaml`). Compose initializes a named volume from the
+  image's owned directory; pre-existing volumes/bind mounts need that ownership.
+- The loopback listener **`--metrics-listen 127.0.0.1:9090`**. BusyBox `wget` checks
+  `/healthz`; `/readyz` additionally requires active forwarding subscriptions.
+
+Check health without publishing HTTP:
+
+```sh
+docker compose exec mqttxchange wget -S -O /dev/null http://127.0.0.1:9090/healthz
+```
+
+Replacing the image command replaces **all** defaults; preserve the listener and
+both status paths, or update the healthcheck/mounts accordingly. Use a directory
+mount for configs so atomic host-side config replacements remain visible.
+The image contains CA roots for TLS brokers; supply credentials at runtime (see
+[Supplying secrets](#supplying-secrets)), never in a build context.
+
+CI runs the existing `tests/e2e/run.sh` against a feature-enabled host binary;
+the static image and Compose check run in a **separate job**. Dependency advisory,
+license and source checks (`cargo deny --locked check`) run weekly and on manual
+dispatch, not on every PR.
 
 ## Why you might want it
 

@@ -1,0 +1,6 @@
+rules:
+  - in: edge
+    out: hub
+    topic: demo/hello
+    topic_prefix: bridged/
+    prefix: 'edge:'

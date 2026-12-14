@@ -52,6 +52,52 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
       - run: cargo build --locked --all-targets --all-features
 
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install stable
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: e2e-stable
+      - name: Install container engine if missing
+        run: |
+          if ! command -v podman >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y podman
+          fi
+      - name: Build host binary (no per-suite image build)
+        run: cargo build --locked --features http-metrics
+      - name: Run the same E2E harness as local development
+        env:
+          CONTAINER_ENGINE: podman
+          MQTTX_BIN: target/debug/mqttxchange
+          E2E_ARTIFACTS: target/e2e
+        run: tests/e2e/run.sh
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-logs
+          # Do not upload generated credentials or TLS fixtures.
+          path: |
+            target/e2e/**/*.log
+            target/e2e/**/failure.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build static musl image (never publish)
+        run: docker build -f Containerfile -t localhost/mqttxchange:local .
+      - name: Prove the Compose quickstart and container hardening
+        run: python3 tests/containers/check.py docker
+
   hygiene:
     runs-on: ubuntu-latest
     steps:

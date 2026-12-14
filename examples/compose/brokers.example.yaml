@@ -1,0 +1,6 @@
+# Names resolve only inside the bundled Compose network.
+brokers:
+  - name: edge
+    host: broker-a.invalid
+  - name: hub
+    host: broker-b.invalid

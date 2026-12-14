@@ -1,0 +1,60 @@
+# Local-only demo: no host ports, no registry publication, no real credentials.
+services:
+  broker-a:
+    image: docker.io/library/eclipse-mosquitto:2
+    volumes:
+      - ./examples/compose/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro,z
+    healthcheck:
+      test: ["CMD", "mosquitto_pub", "-h", "127.0.0.1", "-t", "health", "-m", "ok", "-q", "1"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    networks:
+      default:
+        aliases: [broker-a.invalid]
+
+  broker-b:
+    image: docker.io/library/eclipse-mosquitto:2
+    volumes:
+      - ./examples/compose/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro,z
+    healthcheck:
+      test: ["CMD", "mosquitto_pub", "-h", "127.0.0.1", "-t", "health", "-m", "ok", "-q", "1"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    networks:
+      default:
+        aliases: [broker-b.invalid]
+
+  mqttxchange:
+    image: localhost/mqttxchange:local
+    build:
+      context: .
+      dockerfile: Containerfile
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /run/mqttxchange:uid=10001,gid=10001,mode=0700
+    volumes:
+      - ./examples/compose:/etc/mqttxchange:ro,z
+      - status:/var/lib/mqttxchange
+    depends_on:
+      broker-a:
+        condition: service_healthy
+      broker-b:
+        condition: service_healthy
+
+  # Finishes after proving delivery; the brokers and bridge keep running.
+  demo:
+    image: docker.io/library/eclipse-mosquitto:2
+    entrypoint: ["/bin/sh", "/demo/demo.sh"]
+    volumes:
+      - ./examples/compose/demo.sh:/demo/demo.sh:ro,z
+    depends_on:
+      mqttxchange:
+        condition: service_healthy
+
+volumes:
+  status:
