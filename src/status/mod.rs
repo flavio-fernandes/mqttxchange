@@ -323,6 +323,7 @@ impl SessionStats {
         self.ingress_queue_depth = 0;
         self.egress_queue_depth = 0;
         self.connected_since = None;
+        self.ready = false;
     }
     fn plus(&self, other: &Self) -> Self {
         Self {
@@ -345,6 +346,7 @@ impl SessionStats {
             ingress_queue_depth: other.ingress_queue_depth,
             egress_queue_depth: other.egress_queue_depth,
             connected_since: other.connected_since,
+            ready: other.ready,
         }
     }
 }

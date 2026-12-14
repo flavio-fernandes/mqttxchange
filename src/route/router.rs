@@ -78,6 +78,9 @@ pub struct SessionStats {
     pub egress_queue_depth: u64,
     /// Connection start time, absent while disconnected.
     pub connected_since: Option<u64>,
+    /// Connected with all current subscriptions acknowledged (or no filters).
+    #[serde(default)]
+    pub ready: bool,
     /// Ingress arrivals on a topic this session accepted for publish in the last
     /// ten seconds, subject to bounded history. Observation only, not an error.
     pub suspected_loop: u64,
@@ -382,17 +385,35 @@ impl Router {
     /// # Errors
     /// Unknown session index.
     pub fn connected(&mut self, session: usize) -> Result<(), RouterError> {
+        self.session_state(session, true, true)
+    }
+    /// Synchronize transport connectivity separately from subscription admission.
+    pub(crate) fn session_state(
+        &mut self,
+        session: usize,
+        connected: bool,
+        ready: bool,
+    ) -> Result<(), RouterError> {
         let gate = self
             .gates
             .get_mut(session)
             .ok_or(RouterError::Session(session))?;
-        if !gate.connected {
-            gate.connected = true;
-            let stats = &mut self.stats.sessions[session];
+        let stats = &mut self.stats.sessions[session];
+        if connected && stats.connected_since.is_none() {
             stats.connects = stats.connects.saturating_add(1);
             stats.connected_since = Some(timestamp());
+            tracing::info!(broker = %self.plan.sessions[session].broker, session = %self.plan.sessions[session].key, "session connected");
+        } else if !connected && stats.connected_since.is_some() {
+            stats.disconnects = stats.disconnects.saturating_add(1);
+            stats.connected_since = None;
+            tracing::info!(broker = %self.plan.sessions[session].broker, session = %self.plan.sessions[session].key, "session disconnected; in-flight state cleared, queued messages retained");
+        }
+        let ready = connected && ready;
+        if ready && !stats.ready {
             tracing::info!(broker = %self.plan.sessions[session].broker, session = %self.plan.sessions[session].key, "session connected; subscriptions ready, queue drain enabled");
         }
+        stats.ready = ready;
+        gate.connected = ready;
         Ok(())
     }
     /// Stop draining and clear transport-owned in-flight state without losing
@@ -405,19 +426,11 @@ impl Router {
         session: usize,
         transport: &mut dyn Egress,
     ) -> Result<(), RouterError> {
-        let gate = self
-            .gates
-            .get_mut(session)
-            .ok_or(RouterError::Session(session))?;
-        transport.reset();
-        if gate.connected {
-            gate.connected = false;
-            let stats = &mut self.stats.sessions[session];
-            stats.disconnects = stats.disconnects.saturating_add(1);
-            stats.connected_since = None;
-            tracing::info!(broker = %self.plan.sessions[session].broker, session = %self.plan.sessions[session].key, "session disconnected; in-flight state cleared, queued messages retained");
+        if session >= self.gates.len() {
+            return Err(RouterError::Session(session));
         }
-        Ok(())
+        transport.reset();
+        self.session_state(session, false, false)
     }
     /// Enqueue without waiting. IDs are caller-owned observation labels, not
     /// packet ids; repeated IDs are legal and do not allocate internal maps.

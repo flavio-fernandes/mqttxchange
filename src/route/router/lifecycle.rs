@@ -45,6 +45,7 @@ impl Router {
             let session = &self.plan.sessions[index];
             if let Some(mut retired) = self.stats.retired_sessions.remove(&session.key) {
                 retired.connected_since = None;
+                retired.ready = false;
                 retired.current_queue_depth = 0;
                 retired.ingress_queue_depth = 0;
                 retired.egress_queue_depth = 0;
@@ -114,8 +115,10 @@ impl Router {
         self.stats.retired_sessions.clear();
         for index in 0..self.gates.len() {
             let connected_since = self.stats.sessions[index].connected_since;
+            let ready = self.stats.sessions[index].ready;
             self.stats.sessions[index] = SessionStats {
                 connected_since,
+                ready,
                 ..SessionStats::default()
             };
             self.depths(index);

@@ -73,6 +73,7 @@ pub struct MqttSession {
     retry: Option<Pin<Box<Sleep>>>,
     backoff: Backoff,
     ready: bool,
+    connected: bool,
     stats: Bookkeeping,
     waker: Option<Waker>,
     failure: Option<&'static str>,
@@ -115,6 +116,7 @@ impl MqttSession {
             retry: None,
             backoff: Backoff::default(),
             ready: false,
+            connected: false,
             stats: Bookkeeping::default(),
             waker: None,
             failure: None,
@@ -128,7 +130,12 @@ impl MqttSession {
     /// True only after the whole filter union has been acknowledged at `QoS` 2.
     #[must_use]
     pub fn ready(&self) -> bool {
-        self.ready
+        self.ready && self.desired_filters.is_none()
+    }
+    /// True after CONNACK, including while waiting for subscription grants.
+    #[must_use]
+    pub fn is_connected(&self) -> bool {
+        self.connected
     }
     /// Actual event-loop gauges plus bounded admission accounting.
     #[must_use]
@@ -233,6 +240,7 @@ impl MqttSession {
         }
     }
     fn failed(&mut self, kind: &'static str, reason: Option<&'static str>) {
+        self.connected = false;
         if self.closing != Closing::Open {
             self.closing = Closing::Closed;
             self.next = None;
@@ -291,12 +299,14 @@ impl MqttSession {
     fn event(&mut self, event: Event) -> Result<Option<Message>, &'static str> {
         match event {
             Event::Outgoing(rumqttc::Outgoing::Disconnect) => {
+                self.connected = false;
                 self.closing = Closing::Closed;
                 self.next = None;
                 self.client = None;
                 self.ready = false;
             }
             Event::Incoming(Packet::ConnAck(ack)) => {
+                self.connected = true;
                 self.peer_max_packet_bytes = ack
                     .properties
                     .and_then(|p| p.max_packet_size)
@@ -410,7 +420,7 @@ impl Egress for MqttSession {
         message: &Message,
     ) -> Poll<Result<(), TransportError>> {
         self.waker = Some(cx.waker().clone());
-        if !self.ready || self.stats.admitted >= usize::from(WINDOW) {
+        if !self.ready() || self.stats.admitted >= usize::from(WINDOW) {
             return Poll::Pending;
         }
         if message.topic.is_empty()

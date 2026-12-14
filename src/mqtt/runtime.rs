@@ -182,6 +182,11 @@ impl Runtime {
             next.sessions[new_index].update_filters(&next.router.plan().sessions[new_index]);
         }
         next.router.inherit(&mut self.router);
+        // A filter update invalidates readiness before the first post-reload poll.
+        for (index, session) in next.sessions.iter().enumerate() {
+            next.router
+                .session_state(index, session.is_connected(), session.ready())?;
+        }
         next.next_id = self.next_id;
         *self = next;
         tracing::info!(
@@ -215,9 +220,8 @@ impl Runtime {
             }
             for _ in 0..64 {
                 let result = session.poll_receive(cx);
-                if session.ready() {
-                    self.router.connected(index)?;
-                }
+                self.router
+                    .session_state(index, session.is_connected(), session.ready())?;
                 match result {
                     Poll::Ready(Ok(Some(message))) => {
                         if draining.is_none() {

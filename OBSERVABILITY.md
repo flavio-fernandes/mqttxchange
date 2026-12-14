@@ -51,9 +51,8 @@ networks. This does not change the local Unix status socket's authorization.
 
 * `/healthz`: 200 `alive` while the event-loop owner answers. A remote broker outage
   does **not** fail liveness. No cached health result can outlive the owner.
-* `/readyz`: 200 `ready` when all current sessions are connected/subscriptions ready;
-  otherwise 503 with quoted disconnected session identities. Retired sessions are
-  excluded. With zero current sessions, readiness is true.
+* `/readyz`: ready means subscribed and able to forward, not merely connected: every ingress session needs its full QoS 2 SUBACK after connect, reconnect or filter changes; egress-only sessions need only CONNACK.
+  Otherwise 503 names each session as `disconnected` or `connected but not subscribed`; retired sessions are excluded, and zero current sessions is ready.
 * `/status`: the same JSON view, rows and totals as `status --json`.
 * `/metrics`: Prometheus text version 0.0.4, from the exact same Report registry.
 
@@ -62,6 +61,9 @@ Families are `mqttxchange_rule_<field>_total` and
 are gauges without `_total`; timestamps are gauges ending `_milliseconds` (Unix
 milliseconds, zero means never). These use all-time counters so SIGUSR2 does not
 reset exported counters. Persisted history and removed rows remain included.
+`mqttxchange_session_ready` is a 0/1 gauge (the JSON `ready` boolean), cleared on
+disconnect or pending subscription changes, preserved across counter resets, and
+never inherited from persisted history on restart.
 
 The only labels are `rule="N"` (index in the identity-sorted status table,
 including historical rows) and `session="identity"`. **No topic labels** are
