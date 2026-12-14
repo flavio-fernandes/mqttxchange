@@ -124,7 +124,8 @@ def main():
     text = workflow.read_text()
     # E2E is deliberately out of the gate pending a diagnosable hosted pass.
     # Restore its shared timeout assertion in the separate re-enablement commit.
-    assert set(re.findall(r"^  ([\w-]+):$", text, re.MULTILINE)) == {
+    jobs = text.split("\njobs:\n", 1)[1]
+    assert set(re.findall(r"^  ([\w-]+):$", jobs, re.MULTILINE)) == {
         "lint", "test", "msrv", "e2e-budget", "image", "hygiene"}
     assert "$(python3 tests/e2e/budgets.py)" in text
     emitted = subprocess.check_output([sys.executable, str(Path(__file__).with_name("budgets.py"))], text=True)
