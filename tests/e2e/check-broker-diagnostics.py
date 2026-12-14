@@ -16,6 +16,7 @@ from lib import DEFAULT_BROKER_IMAGE, command, require, volume_inventory
 
 def load(path):
     spec = importlib.util.spec_from_file_location("diagnostic_candidate", path)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -160,7 +161,8 @@ def main():
     args = parser.parse_args()
     module = load(args.lib)
     if args.live:
-        parser.error("--live requires --artifacts (a fresh directory)") if args.artifacts is None else None
+        if args.artifacts is None:
+            parser.error("--live requires --artifacts (a fresh directory)")
         live(module, args.artifacts.resolve())
     else:
         fake_cases(module)
