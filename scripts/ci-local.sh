@@ -59,6 +59,8 @@ hygiene() {
     step hygiene '^hygiene:' -- python3 .github/scripts/hygiene.py
 }
 e2e() {
+    step deadline '^deadline|^independent' -- python3 tests/e2e/check-deadline.py
+    step budgets '^independent' -- python3 tests/e2e/check-loop-harness.py budgets
     step e2e '^SKIP' -- cargo test --locked --all-features --test mqtt_sessions -- --nocapture
     sum_tests "$logs/e2e.log"
 }

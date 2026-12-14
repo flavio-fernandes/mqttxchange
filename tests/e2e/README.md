@@ -27,11 +27,11 @@ must execute on this host (including its libc). Without it, the Containerfile bu
 with `--locked --release --features http-metrics`. `MQTTX_IMAGE` changes the image
 tag; `MQTTX_MOSQUITTO_IMAGE` changes the broker/client image (default
 `docker.io/library/eclipse-mosquitto:2`). For reproducible CI, pin these inputs to
-reviewed image digests. This card does not install a CI job.
+reviewed image digests. CI runs this same complete harness, including T8b.
 
-The ordinary suite has a cumulative 470-second watchdog, targeting less than
-eight minutes once images/binary are built. T8b is excluded from that target and
-has its own 180-second soak budget (including setup/cleanup). The two budgets
+`budgets.py` is the executable timing specification: the ordinary suite has a
+cumulative 12-minute (720-second) watchdog; T8b has a separate 4-minute
+(240-second) soak budget (including setup/cleanup). The two budgets
 cannot borrow from each other; the final table reports both costs. Cleanup is
 uninterruptible but charged, and an overrun fails even on the last scenario.
 Cold Rust builds and image downloads are
@@ -41,6 +41,17 @@ Exceeding the watchdog is a failure, never a skipped PASS. Exit codes are 0 for
 success, 1 for scenario/setup/cleanup failure, 2 for shell prerequisites or CLI
 usage errors, 124 for the suite deadline, and 130 for SIGINT/SIGTERM interruption.
 Deadline expiration still collects logs, tears down the stack and prints the table.
+It labels the interrupted row `DEADLINE`, not an assertion `FAIL`, and names the
+phase, elapsed/allowed seconds, active scenario and interrupted Python operation.
+An overrun during cleanup is identified as `stack.finish/cleanup`. Diagnostics
+also go to that scenario's `failure.txt` for the CI failure upload.
+
+CI derives its job timeout from the same module via a prerequisite job output:
+twice the combined phase budgets plus eight minutes for toolchain installation,
+cold compilation, image pulls and log upload (40 minutes currently). This provides
+hosted-runner job headroom without loosening either scenario-phase watchdog.
+Change the timing specification there, not a second workflow literal. The
+deadline/accounting regressions run in both local CI and the hosted E2E job.
 
 ## Evidence and ownership
 
@@ -173,7 +184,7 @@ PASS, and do not fail the suite (ownership cleanup errors still fail normally).
 T8b is discovered by default. It promotes the original single-seed diagnostic;
 `check-loop-seed.py --binary PATH` now delegates to `run.sh T8b`. Six **isolated**
 stacks (three phases, each ordinary and retained) have overlapping observation
-windows within T8b's separate 180-second budget. Every case still
+windows within T8b's separate soak budget. Every case still
 gets at least 60 seconds; no shortened windows, retries, or shared broker state.
 The driver owns all child stacks, including interrupted/partial setup.
 

@@ -77,9 +77,11 @@ def contracts(path):
 def budgets(path):
     module = load(path)
     budget = module.Budgets()
-    budget.charge("T1", 400)
+    require(budget.allowance("T1") == 12 * 60, "ordinary budget differs from specification")
+    require(budget.allowance("T8b") == 4 * 60, "soak budget differs from specification")
+    budget.charge("T1", budget.allowance("T1") - 70)
     require(budget.allowance("T2") == 70, "ordinary time is not cumulative")
-    budget.charge("T8b", 179)
+    budget.charge("T8b", budget.allowance("T8b") - 1)
     require(budget.allowance("T9") == 70, "soak consumed ordinary budget")
     require(budget.allowance("T8b") == 1, "soak budget was not charged")
     budget.charge("T14", 70)
@@ -97,7 +99,7 @@ def budgets(path):
         pass
     else:
         raise AssertionError("soak overrun passed")
-    print("independent ordinary/soak budgets: PASS (470s/180s; no borrowing)", flush=True)
+    print("independent ordinary/soak budgets: PASS (720s/240s; no borrowing)", flush=True)
 
 
 def ports(path):

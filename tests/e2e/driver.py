@@ -12,6 +12,7 @@ import time
 import traceback
 
 from lib import Stack, command, require, volume_inventory
+from budgets import PHASE_SECONDS
 
 
 class SuiteDeadline(KeyboardInterrupt):
@@ -21,24 +22,32 @@ class SuiteDeadline(KeyboardInterrupt):
 class Budgets:
     """Independent cumulative ordinary-suite and T8b soak wall-time budgets."""
     def __init__(self):
-        self.remaining = {"ordinary": 470.0, "T8b": 180.0}
+        self.remaining = dict(PHASE_SECONDS)
 
     def group(self, name):
         return "T8b" if name == "T8b" else "ordinary"
 
-    def allowance(self, name):
+    def allowance(self, name, scenario_elapsed=0.0):
         value = self.remaining[self.group(name)]
         if value <= 0:
-            raise SuiteDeadline(f"{self.group(name)} budget exhausted")
+            raise SuiteDeadline(self.diagnostic(name, 0, "stack.finish/cleanup", scenario_elapsed))
         return value
+
+    def diagnostic(self, name, elapsed, waiting, scenario_elapsed=None):
+        group = self.group(name)
+        limit = PHASE_SECONDS[group]
+        used = limit - self.remaining[group] + elapsed
+        if scenario_elapsed is None:
+            scenario_elapsed = elapsed
+        return (f"suite watchdog expired: phase={group} elapsed={used:.2f}s "
+                f"budget={limit}s scenario={name} scenario_elapsed={scenario_elapsed:.2f}s "
+                f"waiting={waiting}; harness deadline, not a scenario assertion failure")
 
     def charge(self, name, elapsed):
         self.remaining[self.group(name)] -= elapsed
 
 
 def interrupted(signum, _frame):
-    if signum == signal.SIGALRM:
-        raise SuiteDeadline("suite watchdog expired")
     raise KeyboardInterrupt(f"signal {signum}")
 
 
@@ -82,16 +91,21 @@ def main():
     started = time.monotonic()
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
-    signal.signal(signal.SIGALRM, interrupted)
     budgets = Budgets()
     try:
         for path in selected:
             name = path.stem.split('_')[0]
-            signal.setitimer(signal.ITIMER_REAL, budgets.allowance(name))
             stack = Stack(base / name, engine, binary, image, broker_image, args.keep)
             begin = time.monotonic()
             result = "FAIL"
+
+            def deadline(_signum, frame):
+                waiting = f"{Path(frame.f_code.co_filename).name}:{frame.f_code.co_name}:{frame.f_lineno}"
+                raise SuiteDeadline(budgets.diagnostic(name, time.monotonic() - begin, waiting))
+
             try:
+                signal.signal(signal.SIGALRM, deadline)
+                signal.setitimer(signal.ITIMER_REAL, budgets.allowance(name))
                 spec = importlib.util.spec_from_file_location(name, path)
                 assert spec is not None and spec.loader is not None
                 module = importlib.util.module_from_spec(spec)
@@ -100,6 +114,10 @@ def main():
                 stack.check_monitor()
                 require(outcome in (None, "SKIP"), "invalid scenario outcome")
                 result = outcome or "PASS"
+            except SuiteDeadline as error:
+                result = "DEADLINE"
+                (stack.directory / "failure.txt").write_text(f"{error}\n")
+                raise
             except Exception as error:
                 print(f"{name}: FAIL: {error}", flush=True)
                 (stack.directory / "failure.txt").write_text(traceback.format_exc())
@@ -112,18 +130,21 @@ def main():
                 try:
                     stack.finish()
                 except Exception as error:
-                    result = "FAIL"
+                    result = "FAIL" if result != "DEADLINE" else result
                     print(f"{name}: cleanup/collection FAIL: {error}", flush=True)
                 elapsed = time.monotonic() - begin
                 budgets.charge(name, elapsed)
                 if budgets.remaining[budgets.group(name)] <= 0:
-                    result = "FAIL"
+                    result = "DEADLINE"
+                    diagnostic = budgets.diagnostic(name, 0, "stack.finish/cleanup", elapsed)
+                    with (stack.directory / "failure.txt").open("a") as output:
+                        output.write(f"after cleanup: {diagnostic}\n")
                 results.append((name, result, elapsed))
                 signal.signal(signal.SIGINT, interrupted)
                 signal.signal(signal.SIGTERM, interrupted)
             # Cleanup is uninterruptible but charged to the same budget. A final
             # scenario that overruns during cleanup must not silently pass.
-            budgets.allowance(name)
+            budgets.allowance(name, elapsed)
     except SuiteDeadline as error:
         print(f"e2e deadline: {error}", flush=True)
         return 124
@@ -146,8 +167,9 @@ def main():
         for name, result, elapsed in results:
             print(f"{name:8}  {result:6}  {elapsed:.2f}")
         print(f"suite seconds: {time.monotonic() - started:.2f}", flush=True)
-        print(f"budget seconds: ordinary={470 - budgets.remaining['ordinary']:.2f}/470; "
-              f"T8b={180 - budgets.remaining['T8b']:.2f}/180", flush=True)
+        print("budget seconds: " + "; ".join(
+            f"{group}={limit - budgets.remaining[group]:.2f}/{limit}"
+            for group, limit in PHASE_SECONDS.items()), flush=True)
     return int(any(result not in ("PASS", "SKIP") for _, result, _ in results))
 
 

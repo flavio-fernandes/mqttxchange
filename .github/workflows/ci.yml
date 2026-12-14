@@ -52,9 +52,20 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
       - run: cargo build --locked --all-targets --all-features
 
-  e2e:
+  e2e-budget:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    outputs:
+      minutes: ${{ steps.budget.outputs.minutes }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: budget
+        run: printf 'minutes=%s\n' "$(python3 tests/e2e/budgets.py)" >> "$GITHUB_OUTPUT"
+
+  e2e:
+    needs: e2e-budget
+    runs-on: ubuntu-latest
+    # Executable specification: hosted headroom plus build/pull/upload allowance.
+    timeout-minutes: ${{ fromJSON(needs.e2e-budget.outputs.minutes) }}
     steps:
       - uses: actions/checkout@v7
       - name: Install stable
@@ -70,6 +81,10 @@ jobs:
           fi
       - name: Build host binary (no per-suite image build)
         run: cargo build --locked --features http-metrics
+      - name: Check watchdog accounting and diagnostics
+        run: |
+          python3 tests/e2e/check-deadline.py
+          python3 tests/e2e/check-loop-harness.py budgets
       - name: Run the same E2E harness as local development
         env:
           CONTAINER_ENGINE: podman

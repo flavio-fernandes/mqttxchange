@@ -84,7 +84,7 @@ def main():
     # result and not a modification to any checked-in scenario.
     fixture = root / "fixture"
     (fixture / "scenarios").mkdir(parents=True)
-    for filename in ("run.sh", "lib.sh", "driver.py", "lib.py"):
+    for filename in ("run.sh", "lib.sh", "driver.py", "lib.py", "budgets.py"):
         shutil.copy2(Path(run).with_name(filename), fixture / filename)
     (fixture / "scenarios/T999_negative.py").write_text(
         'from lib import chain\n'
