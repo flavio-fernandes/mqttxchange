@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import signal
 
-from lib import command, require
+from lib import command, require, write_fixture
 
 
 def cli(s, *args, env=None):
@@ -20,7 +20,7 @@ def brokers(s):
 
 
 def write_brokers(s, value):
-    (s.directory / "brokers.yaml").write_text(json.dumps(value))
+    write_fixture(s.directory / "brokers.yaml", json.dumps(value), 0o600)
 
 
 def broker_log(s, broker):

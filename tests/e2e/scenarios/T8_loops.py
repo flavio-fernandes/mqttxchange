@@ -2,7 +2,7 @@
 import json
 
 from fixtures import cli, write_brokers
-from lib import require
+from lib import require, write_fixture
 
 
 def run(s):
@@ -18,7 +18,7 @@ def run(s):
     ]
     for name, entries, rules, diagnostic in cases:
         write_brokers(s, {"brokers": entries})
-        (s.directory / "rules.yaml").write_text(json.dumps({"rules": rules}))
+        write_fixture(s.directory / "rules.yaml", json.dumps({"rules": rules}), 0o644)
         result = cli(s, "--check")
         text = result.stdout + result.stderr
         require(result.returncode != 0 and diagnostic in text and "rules.yaml" in text,

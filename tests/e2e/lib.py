@@ -17,6 +17,17 @@ import time
 import uuid
 
 
+# Mosquitto 2.1.4 multi-platform index; updates require a reviewed commit.
+DEFAULT_BROKER_IMAGE = "docker.io/library/eclipse-mosquitto@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4"
+
+
+def write_fixture(path, text, mode):
+    """Set an explicit mode before writing; never inherit the caller's umask."""
+    with path.open("w") as output:
+        os.fchmod(output.fileno(), mode)
+        output.write(text)
+
+
 def require(condition, message):
     if not condition:
         raise AssertionError(message)
@@ -162,6 +173,8 @@ class Stack:
         self.children = []
         self.volumes = set()
         self.brokers = {}
+        self.broker_runs = {}
+        self.ready_brokers = set()
         self.ports = {}
         self.subscribers = []
         self.process = None
@@ -189,7 +202,34 @@ class Stack:
     def add_container(self, name, *args):
         # Register before run: timeout/interrupt may follow actual daemon creation.
         self.containers.append(name)
-        self.engine_command("run", "-d", "--name", name, "--stop-timeout", "1", "--network", "host", *args)
+        argv = ["run", "-d", "--name", name, "--stop-timeout", "1", "--network", "host", *args]
+        if name in self.brokers.values():
+            # Broker argv contains only mount paths/image, never client passwords.
+            self.broker_runs[name] = [self.engine, *argv]
+        self.engine_command(*argv)
+
+    def broker_diagnostics(self, broker, name):
+        """Collect bounded, mount-only evidence before removing an unready broker."""
+        def probe(argv):
+            try:
+                result = command(argv, timeout=5, check=False)
+                return dict(argv=argv, returncode=result.returncode,
+                            stdout=result.stdout, stderr=result.stderr)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                # Do not serialize exception argv/output (may be incomplete).
+                return dict(argv=argv, error=type(error).__name__)
+
+        argv = self.broker_runs.get(name, [])
+        sources = [arg.split(":", 1)[0] for index, arg in enumerate(argv)
+                   if index and argv[index - 1] == "-v"]
+        report = dict(broker=broker, container=name, engine=self.engine,
+                      engine_version=probe([self.engine, "--version"]),
+                      run_argv=argv,
+                      inspect_mounts=probe([self.engine, "inspect", "--format", "{{json .Mounts}}", name]),
+                      source_paths=[probe(["ls", "-ldn", "--", str(Path(source).parent), source])
+                                    for source in sources])
+        # No full inspect (Env), config contents, passwords or TLS fixture contents.
+        write_fixture(self.directory / f"{broker}-startup.log", json.dumps(report, indent=2) + "\n", 0o600)
 
     def setup(self, count, rules, policies=None, extra_args=(), auth=False, log_level="info", tls=None, host="127.0.0.1"):
         policies = policies or {}
@@ -218,8 +258,10 @@ class Stack:
                              "keyfile /fixtures/server.key\n")
                 if self.tls[broker]:
                     transport += "require_certificate true\nuse_identity_as_username true\n"
-            config.write_text(f"listener {port} {host}\n{security}{transport}"
-                              "persistence false\nlog_type all\nsys_interval 1\n")
+            # Contains listener settings and paths, never credential values.
+            # A bind-mounted host-owned file must also be readable by uid 1883.
+            write_fixture(config, f"listener {port} {host}\n{security}{transport}"
+                          "persistence false\nlog_type all\nsys_interval 1\n", 0o644)
             self.add_container(name, "-v", f"{config}:/mosquitto/config/mosquitto.conf:ro,z",
                                "-v", f"{self.directory}:/fixtures:ro,z", self.broker_image)
             credentials = {"username": "fixture", "password": self.password} if auth else {}
@@ -236,8 +278,11 @@ class Stack:
             wait_for(f"{broker} MQTT accepts QoS1 publication", lambda b=broker:
                      command(self.client_command("mosquitto_pub", b) + ["-t", "harness/ready", "-m", "ready", "-q", "1"],
                              timeout=3, check=False).returncode == 0)
-        (self.directory / "brokers.yaml").write_text(json.dumps({"brokers": configs}))
-        (self.directory / "rules.yaml").write_text(json.dumps({"rules": rules}))
+            self.ready_brokers.add(broker)
+        # brokers.yaml can contain credentials. The host app and the test app
+        # image (container root, mapped to the host owner) can read mode 0600.
+        write_fixture(self.directory / "brokers.yaml", json.dumps({"brokers": configs}), 0o600)
+        write_fixture(self.directory / "rules.yaml", json.dumps({"rules": rules}), 0o644)
         runtime = self.directory / "runtime"
         runtime.mkdir(mode=0o750)
         # Brokers now demonstrably listen: allocating HTTP earlier lets our own
@@ -405,6 +450,12 @@ class Stack:
             self.monitor_thread.join(timeout=5)
             (self.directory / "health.json").write_text(json.dumps(self.samples))
         # Always collect all owned logs, even after partial startup or an interrupt.
+        for broker, name in self.brokers.items():
+            if broker not in self.ready_brokers:
+                try:
+                    self.broker_diagnostics(broker, name)
+                except Exception as error:
+                    errors.append(f"{broker} startup diagnostics: {error}")
         for name in self.containers:
             try:
                 inspection = self.engine_command("inspect", name, check=False, timeout=5)

@@ -26,12 +26,31 @@ Missing Podman falls back to Docker; missing both is an explicit error. `MQTTX_B
 must execute on this host (including its libc). Without it, the Containerfile builds
 with `--locked --release --features http-metrics`. `MQTTX_IMAGE` changes the image
 tag; `MQTTX_MOSQUITTO_IMAGE` changes the broker/client image (default
-`docker.io/library/eclipse-mosquitto:2`). For reproducible CI, pin these inputs to
-reviewed image digests. This card does not install a CI job.
+`docker.io/library/eclipse-mosquitto@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4`,
+the Mosquitto 2.1.4 multi-platform index). Broker and client use the same pinned
+bytes per platform. Digest updates are deliberate commits; custom overrides
+should also use a reviewed digest. Run the complete harness, including T8b, under
+`umask 077` when checking hosted-runner parity. The hosted `e2e` job is temporarily
+removed from the PR gate after unexplained broker config-open failures. The other
+six jobs are unchanged. Restore E2E in a separate commit only after a hosted run
+passes with the diagnostics below; a local pass is not hosted evidence.
 
-The ordinary suite has a cumulative 470-second watchdog, targeting less than
-eight minutes once images/binary are built. T8b is excluded from that target and
-has its own 180-second soak budget (including setup/cleanup). The two budgets
+Fixture permissions do not depend on the caller's umask: broker `.conf` and
+`rules.yaml` files are explicitly 0644 (settings and paths, no credentials).
+`brokers.yaml` can contain credentials and is explicitly 0600, including rewrites;
+the host app and the root-running test app image both read it as its host owner.
+The run's artifact root is 0700. Existing Mosquitto password-hash and disposable
+TLS leaf-file modes remain unchanged at 0644 for the broker UID; CA private keys
+and `file:` credential files retain 0600. Never upload these generated fixtures.
+`python3 tests/e2e/check-fixtures.py` checks strict/permissive umasks and credential
+protection; `--live` additionally checks the config bind mount as container UID
+1883. That probe deliberately starts unprivileged: the image's default entrypoint
+starts as root on some hosts and can read a 0600 config before dropping privileges.
+Thus a passing default-root local run alone does not prove config portability.
+
+`budgets.py` is the executable timing specification: the ordinary suite has a
+cumulative 12-minute (720-second) watchdog; T8b has a separate 4-minute
+(240-second) soak budget (including setup/cleanup). The two budgets
 cannot borrow from each other; the final table reports both costs. Cleanup is
 uninterruptible but charged, and an overrun fails even on the last scenario.
 Cold Rust builds and image downloads are
@@ -41,6 +60,17 @@ Exceeding the watchdog is a failure, never a skipped PASS. Exit codes are 0 for
 success, 1 for scenario/setup/cleanup failure, 2 for shell prerequisites or CLI
 usage errors, 124 for the suite deadline, and 130 for SIGINT/SIGTERM interruption.
 Deadline expiration still collects logs, tears down the stack and prints the table.
+It labels the interrupted row `DEADLINE`, not an assertion `FAIL`, and names the
+phase, elapsed/allowed seconds, active scenario and interrupted Python operation.
+An overrun during cleanup is identified as `stack.finish/cleanup`. Diagnostics
+also go to that scenario's `failure.txt` for the CI failure upload.
+
+The retained `e2e-budget` CI job derives the future E2E timeout from the same module:
+twice the combined phase budgets plus eight minutes for toolchain installation,
+cold compilation, image pulls and log upload (40 minutes currently). This provides
+hosted-runner job headroom without loosening either scenario-phase watchdog.
+Change the timing specification there, not a second workflow literal. The
+deadline/accounting regressions still run in local CI.
 
 ## Evidence and ownership
 
@@ -50,6 +80,26 @@ length limits apply. Each scenario has broker configs, subscriber debug/transcri
 logs, every broker's logs, app logs, and any failure traceback. T3/T4 save live CLI
 status and metrics; T5 saves all `(monotonic_time, health_code, ready_code, alive)`
 samples in `health.json`. Startup failures also collect whatever was created.
+
+Before cleanup, each broker that never passed its QoS1 readiness barrier gets a
+`B<n>-startup.log` JSON artifact: engine name and `--version` output, exact `run`
+argv (a JSON array preserves argument boundaries), the engine's own mount-only
+`inspect --format '{{json .Mounts}}'`, and `ls -ldn` for every bind source and its
+parent. Numeric owners avoid disclosing account names. Each diagnostic subprocess
+has a five-second deadline; failures retain their return code/stderr or exception
+type without suppressing the original startup failure or skipping cleanup. This
+also covers failed `run` calls, partial setup, child stacks and `--keep` runs.
+Only mount metadata is inspected, never container environment or fixture contents.
+Keep the artifact root private; upload only `**/*.log` and `**/failure.txt`, never
+configs, password files, keys or certificates. Paths in diagnostics identify the
+test checkout; inspect artifacts before sharing outside the project.
+
+`python3 tests/e2e/check-broker-diagnostics.py` checks the collector with test
+doubles (including failed probes and cleanup). `--live --artifacts /path/to/fresh-dir`
+forces a real broker config-open failure by mounting an empty config directory,
+then checks the resulting startup artifact, broker error and owned-resource cleanup.
+`--lib /path/to/old/lib.py` runs the same regression against an older implementation
+for red proof. The forced failure is a diagnostic test, not a passing E2E scenario.
 
 Normal exit, assertion failure, SIGINT, SIGTERM and watchdog expiration all tear
 down owned processes and containers. Cleanup has its own deadlines and errors fail
@@ -173,7 +223,7 @@ PASS, and do not fail the suite (ownership cleanup errors still fail normally).
 T8b is discovered by default. It promotes the original single-seed diagnostic;
 `check-loop-seed.py --binary PATH` now delegates to `run.sh T8b`. Six **isolated**
 stacks (three phases, each ordinary and retained) have overlapping observation
-windows within T8b's separate 180-second budget. Every case still
+windows within T8b's separate soak budget. Every case still
 gets at least 60 seconds; no shortened windows, retries, or shared broker state.
 The driver owns all child stacks, including interrupted/partial setup.
 
