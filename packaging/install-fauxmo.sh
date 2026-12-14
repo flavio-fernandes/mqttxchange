@@ -58,7 +58,9 @@ version_ok() {
 for tool in cargo rustc; do
     output=$("$tool" --version)
     read -r name version _ <<< "$output"
-    [[ $name == "$tool" ]] && version_ok "$version" "$minimum" || fail "$tool must be a stable release >= $minimum (found $version)"
+    if [[ $name != "$tool" ]] || ! version_ok "$version" "$minimum"; then
+        fail "$tool must be a stable release >= $minimum (found $version)"
+    fi
     printf 'install: %s %s >= %s OK\n' "$tool" "$version" "$minimum"
 done
 run() {
@@ -94,7 +96,9 @@ else
     getent group ff >/dev/null || fail 'required group ff does not exist'
     if (( EUID != 0 )); then sudo -n true || fail 'noninteractive sudo is required'; fi
     read -r _ systemd_version _ < <(systemctl --version)
-    [[ $systemd_version =~ ^[0-9]+$ ]] && (( systemd_version >= 237 )) || fail 'systemd >= 237 is required'
+    if [[ ! $systemd_version =~ ^[0-9]+$ ]] || (( systemd_version < 237 )); then
+        fail 'systemd >= 237 is required'
+    fi
     # Lock the common source checkout; concurrent installers must not share Cargo output.
     exec 9>packaging/.install.lock
     flock -n 9 || fail 'another installer is using this checkout'
