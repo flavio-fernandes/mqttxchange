@@ -1,6 +1,29 @@
 # Audit production and test dependencies; advisories are refreshed by the weekly job.
 [advisories]
 version = 2
+# Decision: flaviof-bot (C12b), 2026-12-14. These exceptions apply to the
+# rustls-webpki 0.102.8 pulled in by rumqttc 0.25.0, not to our TLS verifier.
+# In the published rumqttc source, its only webpki reference is the Error::WebPki
+# payload/conversion in src/tls.rs; it calls no webpki verification or CRL API.
+# Our src/mqtt/session.rs passes TlsConfiguration::Rustls from src/mqtt/tls.rs.
+# That configuration and tokio-rustls use rustls 0.23.48 -> webpki 0.103.17
+# (Cargo.lock), which contains the fixes. The old verifier is not called.
+# No patched 0.102.x exists; latest rumqttc 0.25.1 still requires ^0.102.8,
+# including with use-rustls-no-provider. Bumping rumqttc alone cannot fix this.
+# Reassess on ANY rumqttc/rustls/TLS-path change; remove these exceptions when
+# rumqttc removes/upgrades the dependency. A new reachable vulnerable verifier
+# must be upgraded, never justified by these exceptions. Review by 2027-03-14.
+# cargo audit does not read these cargo-deny exceptions and will still report
+# the old package; this is a documented reachability acceptance, not remediation.
+ignore = [
+    { id = "RUSTSEC-2026-0049", reason = "Accepted by flaviof-bot (C12b), 2026-12-14: old webpki is only rumqttc's error type, not its verifier. Its faulty CRL distribution-point matching is never called; mqttxchange supplies no CRLs and the active verifier is patched webpki 0.103.17. See review conditions above." },
+    { id = "RUSTSEC-2026-0098", reason = "Accepted by flaviof-bot (C12b), 2026-12-14: old webpki is only rumqttc's error type. Its URI name-constraint verification is never called; certificate paths are verified by rustls using patched webpki 0.103.17. See review conditions above." },
+    { id = "RUSTSEC-2026-0099", reason = "Accepted by flaviof-bot (C12b), 2026-12-14: old webpki is only rumqttc's error type. Its wildcard DNS name-constraint verification is never called; certificate paths are verified by rustls using patched webpki 0.103.17. See review conditions above." },
+    { id = "RUSTSEC-2026-0104", reason = "Accepted by flaviof-bot (C12b), 2026-12-14: old webpki is only rumqttc's error type. Neither BorrowedCertRevocationList::from_der nor OwnedCertRevocationList::from_der is called; mqttxchange supplies no CRLs and the active verifier is patched webpki 0.103.17. See review conditions above." },
+    { id = "RUSTSEC-2026-0382", reason = "Accepted by flaviof-bot (C12b), 2026-12-14: old webpki is only rumqttc's error type. It never builds certificate paths, including paths containing distrusted emSign intermediates; the active verifier is webpki 0.103.17, beyond the 0.103.16 fix. See review conditions above." },
+]
+# Yanked serde, serde_core and serde_derive 1.0.229 were moved to non-yanked
+# 1.0.230 in Cargo.lock by flaviof-bot (C12b), 2026-12-14; no yank exemption.
 
 [licenses]
 version = 2
