@@ -8,7 +8,7 @@ cd "$work"
 MQTTX_CLOUD_PW=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 MQTTX_HUB_USER=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 export MQTTX_HUB_USER
-# The README's three commands, with a relative path in this private scratch directory.
+# CONFIGURATION.md's three commands, with a relative path in this private scratch directory.
 install -m 600 /dev/null cloud.pw
 (umask 077; printf '%s\n' "$MQTTX_CLOUD_PW" > cloud.pw)
 chmod 600 cloud.pw && chown "$(id -u):$(id -g)" cloud.pw
