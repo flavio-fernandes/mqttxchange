@@ -15,7 +15,6 @@
 on this topic over here, and publish it over there.*
 
 Two small YAML files, one static binary, and nothing to change on any broker.
-**Both source and destination brokers must support MQTT 5; MQTT 3.1.1-only brokers won't work.**
 
 > ### 🚧 Status: early development
 >
@@ -40,7 +39,7 @@ bridged/demo/hello edge:hello
 demo: PASS (broker-a -> mqttxchange -> broker-b)
 ```
 
-Allow several minutes for the **first** Rust/musl build and image downloads.
+Wait for the **first** Rust/musl build and image downloads.
 With images built, the demo is designed to finish within a minute; it waits for
 broker health and uses retained QoS 1 delivery rather than a startup sleep.
 The demo exits successfully while the bridge and brokers keep running. Ctrl-C
@@ -135,6 +134,12 @@ CI. See [CONFIGURATION.md](CONFIGURATION.md#offline-dry-runs-explain-and-simulat
 forwarding, use it. Its [bridge configuration](https://mosquitto.org/man/mosquitto-conf-5.html)
 lives in the broker's config; mqttxchange runs separately as a client, with its own
 per-broker pacing, keep-the-newest queues and offline `explain`/`simulate`.
+
+**Node-RED** — excellent when you want a visual flow and transformation logic. Heavier: a
+runtime, a GUI, and a flow file to version.
+
+**`mosquitto_sub | mosquitto_pub` in a shell loop** — everybody starts here. It's where the
+reconnect handling, the rate limiting and the "which rule matched?" question come from.
 
 ## Documentation
 

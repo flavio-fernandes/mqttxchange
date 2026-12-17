@@ -3,6 +3,19 @@
 See [OBSERVABILITY.md](OBSERVABILITY.md) for log levels, `--log-messages`,
 payload limits and the optional HTTP health/readiness/status/metrics endpoints.
 
+## Broker requirements
+
+Every broker, source and destination, must speak **MQTT 5**. A broker that only
+offers MQTT 3.1.1 will not work, and the reason is specific rather than a
+preference: forwarding a *retained* message needs the **Retain As Published**
+subscription option, which exists only in MQTT 5. Under 3.1.1 a broker clears the
+retain flag on delivery to a subscriber, so a bridge cannot tell a retained
+message from a live one and has nothing to republish as retained — exactly the
+behaviour a dashboard or a home-automation system depends on. The receive-size
+ceiling is likewise advertised with the MQTT 5 `Maximum Packet Size` property.
+
+Mosquitto has supported MQTT 5 since 1.6; most current brokers do.
+
 ## Local status (no broker access)
 
 See [STATUS.md](STATUS.md) for the read-only Unix protocol, persistence, counter
