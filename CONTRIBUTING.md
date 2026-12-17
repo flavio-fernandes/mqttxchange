@@ -23,8 +23,39 @@ Everything here is enforced by CI, so you'll see it fail if you skip it:
 - a bug fix comes with a regression test that **fails before** the fix and **passes after**
 - a new flag, config field, log line or counter lands with its documentation in the same commit
 
-`scripts/ci-local.sh all` runs the whole thing locally, including the container-based end-to-end
-tests (podman or docker).
+## Running the tests
+
+The commands below need Linux, Bash, Python 3, and rootless Podman or Docker. No host MQTT
+clients, compose files, credentials, or LAN services are involved. `tests/e2e/README.md` is
+the full harness reference.
+
+1. Everything except the container suite — lint, unit and integration tests, the secret and
+   hygiene checks, and the harness self-checks against test doubles:
+
+   ```sh
+   scripts/ci-local.sh all
+   ```
+
+2. The container end-to-end suite — builds the image, discovers and runs every scenario:
+
+   ```sh
+   tests/e2e/run.sh
+   ```
+
+3. The fast path while iterating — reuse a host binary instead of building the image. The
+   `http-metrics` feature is mandatory, not a skip condition:
+
+   ```sh
+   cargo build --locked --features http-metrics
+   MQTTX_BIN="$PWD/target/debug/mqttxchange" tests/e2e/run.sh
+   ```
+
+   A single scenario, or keeping the failed stack for inspection:
+
+   ```sh
+   MQTTX_BIN="$PWD/target/debug/mqttxchange" tests/e2e/run.sh T3
+   MQTTX_BIN="$PWD/target/debug/mqttxchange" tests/e2e/run.sh --keep T2
+   ```
 
 ## What never goes in a commit
 

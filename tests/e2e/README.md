@@ -1,5 +1,20 @@
 # Container end-to-end harness
 
+## Quick start
+
+```sh
+tests/e2e/run.sh                    # build the image, then run every scenario
+cargo build --locked --features http-metrics
+MQTTX_BIN="$PWD/target/debug/mqttxchange" tests/e2e/run.sh
+MQTTX_BIN="$PWD/target/debug/mqttxchange" tests/e2e/run.sh T3
+MQTTX_BIN="$PWD/target/debug/mqttxchange" tests/e2e/run.sh --keep T2
+```
+
+Needs Linux, Bash, Python 3, and rootless Podman or Docker. Everything else — the reference
+material an existing contributor needs — is below.
+
+---
+
 Linux, Bash, Python 3 (standard library only), and rootless Podman or Docker are
 required. No host MQTT clients, compose, credentials, or LAN services are used.
 Brokers bind only loopback on dynamically allocated ports. A port-allocation race
