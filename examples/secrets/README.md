@@ -16,7 +16,7 @@ The deployed layout for `password: file:/run/secrets/cloud.pw` is:
 ```
 
 Do not copy the placeholder into production. Provision your actual value privately
-using the [README's three commands](../../README.md#supplying-secrets). The `.pw`
+using the [three-command recipe](../../CONFIGURATION.md#create-a-secret-file). The `.pw`
 file contains only the raw UTF-8 secret: no quotes, no `key=value`, no YAML. One
 trailing LF or CRLF is stripped; other whitespace is preserved. Substitution is
 not recursive: putting `${MQTTX_CLOUD_PW}` inside the file would use those literal
@@ -26,12 +26,12 @@ Every `file:` target must be regular and not world-writable. Credential targets
 (`username` and `password`) additionally require exactly 0600 or 0400 and ownership
 by the effective running user. A 0644 credential fails even in a private directory.
 The [configuration reference](../../CONFIGURATION.md#sources-and-secrets) lists
-exact diagnostics; the README shows the successful and failed `--check` output.
+exact diagnostics and the successful and failed `--check` output.
 
 For systemd's `${VARIABLE}` route, an `EnvironmentFile=` instead contains
 assignments and must be protected separately. For containers, explicitly mount
 with the service UID and mode 0600 at `/run/secrets/cloud.pw`; default 0444 secret
-mounts do not pass. Both delivery recipes are in the README.
+mounts do not pass. Both delivery recipes are in the configuration reference.
 
 Actual `*.pw` files remain ignored by the repository's `.gitignore`; the tracked
 `.pw.placeholder` suffix deliberately does not end in `.pw`. Never commit a real

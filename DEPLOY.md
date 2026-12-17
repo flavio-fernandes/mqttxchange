@@ -1,4 +1,6 @@
-# Linux service deployment
+# Deployment
+
+## Linux service deployment
 
 The supported baseline is Ubuntu 18.04.6 with **systemd 237**, an existing `ff`
 user and `ff` group, and the stable Rust minimum specified by `Cargo.toml`
@@ -156,3 +158,46 @@ shutdown; a crash can lose counts since the last successful write. Read the
 journal for persistence errors and check snapshot freshness: a running process
 alone is not proof that history is being saved. No HTTP listener is enabled by
 this unit; the local Unix status socket is the monitoring interface.
+
+## Container operation
+
+The [Containerfile](Containerfile) builds a static **x86-64 musl** binary with
+`http-metrics`, using a multi-stage build and an Alpine runtime. This image targets
+x86-64; other architectures need x86-64 emulation or a different build target.
+Nothing is pushed to a registry. Compose runs UID/GID **10001**, drops **all
+capabilities**, sets **no-new-privileges**, and makes the root filesystem read-only.
+These are runtime restrictions: enforce them too if you run the image without Compose.
+
+The default command expects `brokers.example.yaml` and `rules.example.yaml` under
+`/etc/mqttxchange`, mounted **read-only**. The Compose examples live in
+[`examples/compose`](examples/compose). It also requires:
+
+- A writable **named volume at `/run/mqttxchange`**, UID/GID 10001 and mode 0750,
+  for the status socket. Docker and Podman seed a fresh volume with the image's
+  directory ownership; this avoids engine-specific tmpfs ownership options.
+  Graceful shutdown removes the socket; startup replaces only a confirmed stale
+  socket after an unclean exit. Do not share this volume between bridge instances.
+- A writable **volume at `/var/lib/mqttxchange`**, owned by UID/GID 10001, for atomic
+  status snapshots (`status.yaml`). Compose initializes a named volume from the
+  image's owned directory; pre-existing volumes/bind mounts need that ownership.
+- The loopback listener **`--metrics-listen 127.0.0.1:9090`**. BusyBox `wget` checks
+  `/healthz`; `/readyz` additionally requires active forwarding subscriptions.
+  Compose declares this healthcheck explicitly too, since OCI image conversion
+  can omit the Containerfile's healthcheck metadata.
+
+Check health without publishing HTTP:
+
+```sh
+docker compose exec mqttxchange wget -S -O /dev/null http://127.0.0.1:9090/healthz
+```
+
+Replacing the image command replaces **all** defaults; preserve the listener and
+both status paths, or update the healthcheck/mounts accordingly. Use a directory
+mount for configs so atomic host-side config replacements remain visible.
+The image contains CA roots for TLS brokers; supply credentials at runtime (see
+[sources and secrets](CONFIGURATION.md#sources-and-secrets)), never in a build context.
+
+The static image and Compose check run in a **separate CI job**. The existing
+`tests/e2e/run.sh` exercises a feature-enabled host binary locally; it is not
+currently run by hosted CI. Dependency advisory, license and source checks
+(`cargo deny --locked check`) run weekly and on manual dispatch, not on every PR.
