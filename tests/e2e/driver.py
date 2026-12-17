@@ -11,7 +11,7 @@ import tempfile
 import time
 import traceback
 
-from lib import DEFAULT_BROKER_IMAGE, Stack, command, require, volume_inventory
+from lib import DEFAULT_BROKER_IMAGE, Stack, command, require, run_container, volume_inventory
 from budgets import PHASE_SECONDS
 
 
@@ -66,21 +66,7 @@ def main():
     engine = os.environ["CONTAINER_ENGINE"]
     binary = os.environ.get("MQTTX_BIN")
     image = os.environ.get("MQTTX_IMAGE", "localhost/mqttxchange-e2e:local")
-    if binary:
-        binary = str(Path(binary).resolve(strict=True))
-        help_text = command([binary, "--help"]).stdout
-    else:
-        root = Path(__file__).resolve().parents[2]
-        command([engine, "build", "-f", str(root / "tests/e2e/Containerfile"),
-                 "-t", image, str(root)], timeout=600, visible=True)
-        help_text = command([engine, "run", "--rm", image, "--help"]).stdout
-    require("--metrics-listen" in help_text,
-            "binary lacks http-metrics; build with cargo build --locked --features http-metrics")
-    # Pull before starting the suite deadline. No MQTT client is installed on the host.
-    broker_image = os.environ.get("MQTTX_MOSQUITTO_IMAGE", DEFAULT_BROKER_IMAGE)
 
-    if command([engine, "image", "inspect", broker_image], check=False).returncode:
-        command([engine, "pull", broker_image], timeout=180, visible=True)
     base = Path(os.environ.get("E2E_ARTIFACTS", tempfile.mkdtemp(prefix="mqttx-e2e-"))).resolve()
     base.mkdir(parents=True, exist_ok=True)
     base.chmod(0o700)  # Generated credentials stay private on the host.
@@ -94,6 +80,22 @@ def main():
     signal.signal(signal.SIGINT, interrupted)
     budgets = Budgets()
     try:
+        # Inventory covers prerequisites too, including build/help failure paths.
+        # Their bounded commands remain outside the scenario time budgets.
+        if binary:
+            binary = str(Path(binary).resolve(strict=True))
+            help_text = command([binary, "--help"]).stdout
+        else:
+            root = Path(__file__).resolve().parents[2]
+            command([engine, "build", "-f", str(root / "tests/e2e/Containerfile"),
+                     "-t", image, str(root)], timeout=600, visible=True)
+            help_text = run_container(engine, image, "--help").stdout
+        require("--metrics-listen" in help_text,
+                "binary lacks http-metrics; build with cargo build --locked --features http-metrics")
+        broker_image = os.environ.get("MQTTX_MOSQUITTO_IMAGE", DEFAULT_BROKER_IMAGE)
+        if command([engine, "image", "inspect", broker_image], check=False).returncode:
+            command([engine, "pull", broker_image], timeout=180, visible=True)
+        started = time.monotonic()
         for path in selected:
             name = path.stem.split('_')[0]
             stack = Stack(base / name, engine, binary, image, broker_image, args.keep)

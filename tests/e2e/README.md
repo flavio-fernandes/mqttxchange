@@ -259,11 +259,22 @@ not repeated-topic correlation. Retained injection uses MQTT v5 retain; the
 bridge preserves it as in T10, and every case starts with fresh broker state.
 
 Teardown uses `rm -f -v` and checks each owned container's inspected anonymous
-volume names are gone. The final suite check compares **both container and volume
-inventories** with their pre-run baselines, preserving unrelated caches; it fails
+volume names are gone. One-shot password/TLS generators and image-mode help,
+probe and status clients also use explicitly named containers with `rm -f -v`
+in `finally`, including command failure, timeout and interruption. These transient
+helpers are removed even with `--keep`; only scenario stacks are retained.
+The final suite check compares **both container and full volume-name
+inventories** (named and anonymous) with baselines captured **before image build,
+help and pull prerequisites**, preserving unrelated caches; it fails
 on any difference. Run the suite on an isolated build host, not concurrently with
 other volume-creating jobs. `--keep` manifests include owned volumes; manual
 cleanup must also use `rm -f -v`. No broad volume prune is used.
+
+`python3 tests/e2e/check_volumes.py` tests every one-shot call site and injected
+prerequisite/scenario leaks with engine doubles; the canonical fixture CI gate
+runs it too. `--source /path/to/old/tests/e2e` supplies a pre-fix implementation
+for red proof. `--live` additionally exercises real image-declared volumes on
+success, nonzero exit and timeout; it checks the full inventory after each call.
 
 Regression commands (the cleanup test uses a real image-declared volume):
 

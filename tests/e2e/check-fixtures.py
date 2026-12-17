@@ -26,14 +26,16 @@ def mode(path, expected):
 def setup(lib, directory, binary, auth):
     stack = lib.Stack(directory, "fake-engine", binary, "fake-image", "fake-broker")
 
-    def engine(*args, **kwargs):
+    def engine(argv, **kwargs):
         # Only password generation is mocked here. Match its existing explicit
         # readable hash-file mode; never manufacture a plaintext credential.
-        assert args[0] == "run" and "mosquitto_passwd" in args
-        (directory / "passwords").touch(mode=0o600)
+        assert argv[1] in ("run", "rm")
+        if argv[1] == "run":
+            assert "mosquitto_passwd" in argv
+            (directory / "passwords").touch(mode=0o600)
         return SimpleNamespace(returncode=0)
 
-    with patch.object(stack, "engine_command", side_effect=engine), \
+    with patch.object(lib, "command", side_effect=engine), \
             patch.object(stack, "add_container"), \
             patch.object(stack, "start_app"), \
             patch.object(stack, "wait_subscriptions"), \
@@ -101,6 +103,9 @@ def main():
                         mode(directory / "brokers.yaml", 0o600)
                 print(f"fixture modes: PASS (umask {mask:03o}; host/image; anonymous/auth; rewrites)")
             print("fixture credentials: PASS (brokers.yaml 0600; hash fixture unchanged; no values printed)")
+            # Keep ownership regressions in the existing canonical CI fixture gate.
+            from check_volumes import contracts
+            contracts(Path(__file__).parent)
     finally:
         os.umask(previous)
 

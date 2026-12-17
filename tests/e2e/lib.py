@@ -61,6 +61,16 @@ def wait_for(description, condition, timeout=15):
         event.wait(min(0.05, remaining))
 
 
+def run_container(engine, *args, **kwargs):
+    """Run a one-shot container and remove its image-declared volumes, even on failure."""
+    name = "mqttx-e2e-helper-" + uuid.uuid4().hex
+    try:
+        # Name before run: a timeout or interrupt may follow daemon creation.
+        return command([engine, "run", "--name", name, *args], **kwargs)
+    finally:
+        command([engine, "rm", "-f", "-v", name], timeout=10)
+
+
 def free_port(host="127.0.0.1"):
     with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as sock:
         sock.bind((host, 0))
@@ -238,7 +248,7 @@ class Stack:
         if auth:
             self.password = secrets.token_hex(24)
             # Runtime-only credential; do not let subprocess errors print its argv.
-            result = self.engine_command("run", "--rm", "--entrypoint", "mosquitto_passwd",
+            result = run_container(self.engine, "--entrypoint", "mosquitto_passwd",
                 "-v", f"{self.directory}:/fixtures:Z", self.broker_image,
                 "-b", "-c", "/fixtures/passwords", "fixture", self.password, check=False)
             require(result.returncode == 0, "runtime password-file generation failed")
@@ -385,9 +395,10 @@ class Stack:
     def cli_status(self):
         args = ["--status-socket", str(self.directory / "runtime/status.sock"), "status", "--json"]
         # A separate CLI also works while the service is stopped (snapshot fallback).
-        argv = [self.binary, *args] if self.binary else [self.engine, "run", "--rm",
-            "-v", f"{self.directory}:{self.directory}:z", self.image, *args]
-        result = json.loads(command(argv).stdout)
+        output = (command([self.binary, *args]) if self.binary else
+                  run_container(self.engine, "-v", f"{self.directory}:{self.directory}:z",
+                                self.image, *args))
+        result = json.loads(output.stdout)
         (self.directory / "cli-status.json").write_text(json.dumps(result, indent=2))
         return result
 
