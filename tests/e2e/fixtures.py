@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import signal
 
-from lib import command, require, run_container, write_fixture
+from lib import command, host_user_args, require, run_container, write_fixture
 
 
 def cli(s, *args, env=None):
@@ -11,7 +11,7 @@ def cli(s, *args, env=None):
              "--rules", str(s.directory / "rules.yaml"), *args]
     if s.binary:
         return command([s.binary, *flags], env=env, check=False, timeout=20)
-    return run_container(s.engine,
+    return run_container(s.engine, *host_user_args(s.engine),
         "--network", "host", "-v", f"{s.directory}:{s.directory}:z",
         *(["--env", "MQTTX_B4_PW"] if env else []), s.image, *flags,
         env=env, check=False, timeout=20)
@@ -48,7 +48,7 @@ def publish_one(s, broker, topic, payload=None, qos=1, retain=False):
 def tls_material(s):
     # Keys are generated ONLY inside the private run artifacts, never in source.
     script = Path(__file__).with_name("tls-fixture.sh")
-    result = run_container(s.engine, "-v", f"{s.directory}:/fixtures:Z",
+    result = run_container(s.engine, *host_user_args(s.engine), "-v", f"{s.directory}:/fixtures:Z",
         "-v", f"{script}:/generate.sh:ro,Z", "docker.io/library/rust:1-bookworm",
         "sh", "/generate.sh", check=False, timeout=90)
     require(result.returncode == 0, "runtime TLS generation failed (no key material printed)")
