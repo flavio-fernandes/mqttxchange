@@ -12,7 +12,8 @@
 
 `--log-messages` selects `info,mqttxchange::messages=debug`, overriding `RUST_LOG`;
 it conflicts with `--log-level`. Ordinary `--log-level` takes precedence over
-`RUST_LOG`. Offline commands otherwise default to warn; service mode to info.
+`RUST_LOG`. The `explain`, `simulate` and `status` subcommands otherwise default
+to warn; flag-based checks/plans/probes and service mode default to info.
 `--log-payload-limit N` caps trace content at N source bytes (default 256, zero
 hides content). Invalid UTF-8 is replaced for display, and control characters are
 escaped, including in message topics. The byte count always describes the full
@@ -32,7 +33,7 @@ Transient connection failure first logs info; continuing failures log warn at mo
 once per minute per unchanged classification, with `suppressed`. Authentication,
 TLS and policy failures use error with the same suppression. Recovery reports the
 suppressed count. Queue and router rejection limits remain as documented in
-CONFIGURATION.md. Repeated snapshot failures log once; recovery reports suppressed
+[CONFIGURATION.md](CONFIGURATION.md#pacing-and-queue-events-and-counters). Repeated snapshot failures log once; recovery reports suppressed
 repeats. No per-message hot-path event is above debug except rate-limited failures.
 
 ## HTTP (service mode only)
