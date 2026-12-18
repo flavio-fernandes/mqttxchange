@@ -73,6 +73,21 @@ jobs:
       - name: Prove the Compose quickstart and container hardening
         run: python3 tests/containers/check.py docker
 
+  quickstart:
+    runs-on: ubuntu-latest
+    # Cold musl compilation has its own budget, separate from runtime readiness.
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build through Compose, prove the demo, and assert teardown
+        run: scripts/ci-local.sh quickstart
+      - name: Preserve build and runtime evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: quickstart-logs
+          path: target/ci-local/*.log
+
   hygiene:
     runs-on: ubuntu-latest
     steps:
