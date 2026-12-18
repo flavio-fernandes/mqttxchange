@@ -126,11 +126,11 @@ def main():
     # Restore its shared timeout assertion in the separate re-enablement commit.
     jobs = text.split("\njobs:\n", 1)[1]
     assert set(re.findall(r"^  ([\w-]+):$", jobs, re.MULTILINE)) == {
-        "lint", "test", "msrv", "e2e-budget", "image", "hygiene"}
+        "lint", "test", "msrv", "e2e-budget", "image", "quickstart", "hygiene"}
     assert "$(python3 tests/e2e/budgets.py)" in text
     emitted = subprocess.check_output([sys.executable, str(Path(__file__).with_name("budgets.py"))], text=True)
     assert int(emitted) == CI_TIMEOUT_MINUTES == 40
-    print(f"deadline CI budget: PASS ({CI_TIMEOUT_MINUTES} minutes; budget retained; E2E out of six-job gate)")
+    print(f"deadline CI budget: PASS ({CI_TIMEOUT_MINUTES} minutes; budget retained; E2E out of seven-job gate)")
     if args.live:
         live(args.live)
 
