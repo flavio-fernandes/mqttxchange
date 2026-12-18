@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Exercise the real Compose quickstart and inspect its runtime restrictions.
 
-Run after building localhost/mqttxchange:local. Supports Docker Compose and Podman
-Compose without relying on their different JSON `compose ps` formats.
+By default, run after building localhost/mqttxchange:local. --quickstart builds
+through Docker Compose first. Supports Docker Compose and Podman Compose without
+relying on their different JSON `compose ps` formats.
 """
+import argparse
 import json
 import os
 from pathlib import Path
@@ -56,10 +58,30 @@ def healthy(engine, service, cid):
         time.sleep(0.2)
 
 
+def inventory(engine):
+    """Include anonymous volumes and stopped containers, not just known services."""
+    return (set(run(engine, "ps", "-a", "-q", "--no-trunc").stdout.split()),
+            set(run(engine, "volume", "ls", "-q").stdout.split()))
+
+
+def build_quickstart(compose):
+    # Stream plain BuildKit/Bake evidence into the caller's log; never substitute
+    # docker build or accept a pre-existing image as proof of the Compose path.
+    print("$ docker compose build", flush=True)
+    subprocess.run((*compose, "build"), stdin=subprocess.DEVNULL, check=True,
+                   env={**os.environ, "BUILDKIT_PROGRESS": "plain", "COMPOSE_PROGRESS": "plain"},
+                   timeout=1500)
+
+
 def main():
-    engine = sys.argv[1]
-    if engine not in ("docker", "podman"):
-        raise ValueError("expected docker or podman")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("engine", choices=("docker", "podman"))
+    parser.add_argument("--quickstart", action="store_true",
+                        help="build via Docker Compose, then prove the demo and teardown")
+    args = parser.parse_args()
+    engine = args.engine
+    if args.quickstart and engine != "docker":
+        parser.error("--quickstart requires docker")
     root = Path(__file__).resolve().parents[2]
     compose = (engine, "compose", "-f", str(root / "compose.yaml"), "-p", PROJECT)
     volumes = (f"{PROJECT}_socket", f"{PROJECT}_status")
@@ -67,11 +89,16 @@ def main():
     for name in volumes:
         if run(engine, "volume", "inspect", name, check=False).returncode == 0:
             raise RuntimeError(f"proof requires a fresh volume: {name}")
-    started = time.monotonic()
+    baseline = inventory(engine) if args.quickstart else None
     try:
-        # Image build is deliberately separate from this bounded runtime proof.
-        print(f"$ {engine} compose up -d --no-build", flush=True)
-        run(*compose, "up", "-d", "--no-build", timeout=120)
+        if args.quickstart:
+            build_quickstart(compose)
+        # Keep the musl build outside the bounded runtime proof. The image job
+        # retains --no-build; quickstart exercises Compose build and up together.
+        started = time.monotonic()
+        up = ("up", "-d") if args.quickstart else ("up", "-d", "--no-build")
+        print(f"$ {engine} compose {' '.join(up)}", flush=True)
+        run(*compose, *up, timeout=120)
         containers = {service: container(engine, service) for service in SERVICES}
         for service in SERVICES[:-1]:
             healthy(engine, service, containers[service])
@@ -138,12 +165,22 @@ def main():
         result = run(*compose, "logs", "--no-color", "demo", check=False)
         if result.returncode == 0:
             print(result.stdout.strip())
+        print(f"$ {engine} compose down --volumes", flush=True)
         run(*compose, "down", "--volumes", timeout=90)
         for service in SERVICES:
             assert container(engine, service, required=False) is None, service
         for name in volumes:
             assert run(engine, "volume", "inspect", name, check=False).returncode != 0, name
         print("teardown: project containers and named volumes absent")
+        if baseline is not None:
+            after = inventory(engine)
+            containers_left = after[0] - baseline[0]
+            volumes_left = after[1] - baseline[1]
+            assert not containers_left, f"surviving containers: {sorted(containers_left)}"
+            assert not volumes_left, f"surviving volumes: {sorted(volumes_left)}"
+            print("teardown: 0 surviving new containers; 0 surviving new volumes (including anonymous)")
+    if args.quickstart:
+        print("quickstart: PASS (docker compose build + up + runtime + down --volumes)")
 
 
 if __name__ == "__main__":

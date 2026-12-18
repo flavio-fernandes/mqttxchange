@@ -25,16 +25,31 @@ Everything here is enforced by CI, so you'll see it fail if you skip it:
 
 ## Running the tests
 
-The commands below need Linux, Bash, Python 3, and rootless Podman or Docker. No host MQTT
-clients, compose files, credentials, or LAN services are involved. `tests/e2e/README.md` is
-the full harness reference.
+The commands below need Linux, Bash, Python 3, and a Rust toolchain. `all` and `quickstart`
+also require Docker daemon access and Docker Compose; the end-to-end suite supports
+rootless Podman or Docker. No host MQTT clients, credentials, or LAN services are needed.
+The quickstart uses the repository's Compose file. `tests/e2e/README.md` is the full
+end-to-end harness reference.
 
-1. Everything except the container suite — lint, unit and integration tests, the secret and
-   hygiene checks, and the harness self-checks against test doubles:
+1. Everything except the full end-to-end container suite — lint, unit and integration tests,
+   secret and hygiene checks, harness self-checks, and the real Docker Compose quickstart:
 
    ```sh
    scripts/ci-local.sh all
    ```
+
+   Run just the quickstart gate with `scripts/ci-local.sh quickstart`. It runs
+   `docker compose build`, `docker compose up -d`, the existing demo/hardening/status
+   verifier, and `docker compose down --volumes`. It checks the complete engine inventory
+   for newly surviving containers or volumes, including anonymous volumes. Use an idle
+   Docker daemon (concurrent unrelated creations fail that assertion) and a fresh project;
+   `COMPOSE_PROJECT_NAME` selects an isolated project. Existing named project volumes
+   cause a refusal, not deletion. The first musl build can take many minutes (25-minute
+   build deadline); runtime checks have separate deadlines. Output is quiet by default,
+   with full Bake/BuildKit and runtime evidence in `target/ci-local/quickstart.log`.
+   CI runs this as a separate `quickstart` job, retaining the `image` job's direct
+   `docker build` coverage. This is the detached build/start equivalent of the README's
+   foreground command, not a replacement for it.
 
 2. The container end-to-end suite — builds the image, discovers and runs every scenario:
 

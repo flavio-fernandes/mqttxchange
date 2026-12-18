@@ -72,6 +72,10 @@ e2e() {
     step e2e '^SKIP' -- cargo test --locked --all-features --test mqtt_sessions -- --nocapture
     sum_tests "$logs/e2e.log"
 }
+quickstart() {
+    step containers-selftest '^Ran |^OK|^FAILED' -- python3 -m unittest discover -s tests/containers -p 'test_*.py'
+    step quickstart '^container check:|^teardown:|^quickstart:' -- python3 tests/containers/check.py docker --quickstart
+}
 case "$mode" in
     lint) lint ;;
     test) test_suite ;;
@@ -79,6 +83,7 @@ case "$mode" in
     e2e) e2e ;;
     hygiene) hygiene ;;
     examples) examples ;;
-    all) lint; test_suite; secrets; hygiene; examples; e2e ;;
-    *) printf 'usage: scripts/ci-local.sh [lint|test|secrets|hygiene|examples|e2e|all]\n' >&2; exit 2 ;;
+    quickstart) quickstart ;;
+    all) lint; test_suite; secrets; hygiene; examples; e2e; quickstart ;;
+    *) printf 'usage: scripts/ci-local.sh [lint|test|secrets|hygiene|examples|e2e|quickstart|all]\n' >&2; exit 2 ;;
 esac
