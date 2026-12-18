@@ -15,8 +15,9 @@ material an existing contributor needs — is below.
 
 ---
 
-Linux, Bash, Python 3 (standard library only), and rootless Podman or Docker are
-required. No host MQTT clients, compose, credentials, or LAN services are used.
+Linux, Bash, Python 3 (standard library only), and rootless Podman or ordinary
+rootful Docker (invoking user in the docker group) are required. No host MQTT
+clients, compose, credentials, or LAN services are used.
 Brokers bind only loopback on dynamically allocated ports. A port-allocation race
 fails visibly; the harness never retries a scenario. Host networking is deliberate:
 HTTP chooses its port only after every broker demonstrably listens, so this
@@ -53,7 +54,21 @@ passes with the diagnostics below; a local pass is not hosted evidence.
 Fixture permissions do not depend on the caller's umask: broker `.conf` and
 `rules.yaml` files are explicitly 0644 (settings and paths, no credentials).
 `brokers.yaml` can contain credentials and is explicitly 0600, including rewrites;
-the host app and the root-running test app image both read it as its host owner.
+the host app and test app image both read it as its host owner. Under Docker,
+fixture writers (password hashes and TLS material), the test service, and its
+probe/status clients run with explicit `--user <host-uid>:<host-gid>`. Under rootless
+Podman, the service and private readers additionally use `--userns=keep-id`:
+numeric `--user` alone would select a subordinate host UID. Podman fixture writers
+instead use `--userns=host --user 0:0`, the explicit default rootless mapping where
+container root maps to the invoking host user, not host root. This avoids expensive
+cold keep-id image-storage remapping on hosts without idmapped overlay support;
+the TLS helper's 90-second launch budget is unchanged.
+The broker keeps its image identity; its entrypoint and privilege drop are unchanged.
+This is the separate `tests/e2e/Containerfile` image, not the production image:
+the production UID 10001, read-only-rootfs contract and Compose settings are unchanged.
+The test service also runs with a read-only rootfs, no capabilities and
+no-new-privileges; only its fixture bind mount is writable. No permission is widened
+to let the host access its 0660 status socket or 0750 runtime directory.
 The run's artifact root is 0700. Existing Mosquitto password-hash and disposable
 TLS leaf-file modes remain unchanged at 0644 for the broker UID; CA private keys
 and `file:` credential files retain 0600. Never upload these generated fixtures.
@@ -62,6 +77,14 @@ protection; `--live` additionally checks the config bind mount as container UID
 1883. That probe deliberately starts unprivileged: the image's default entrypoint
 starts as root on some hosts and can read a 0600 config before dropping privileges.
 Thus a passing default-root local run alone does not prove config portability.
+
+`python3 tests/e2e/check_identity.py` checks all five identity-sensitive launch
+sites (password, TLS, service, probe, status), both engine argument contracts,
+unchanged broker identity, private config modes, and service hardening with test
+doubles. It runs in the canonical fixture CI gate. `--source /path/to/old/tests/e2e`
+accepts an old implementation for red proof. Real ownership and host socket access
+are verified by running the complete suite in image mode under each engine;
+do not substitute `MQTTX_BIN` for this engine-compatibility proof.
 
 `budgets.py` is the executable timing specification: the ordinary suite has a
 cumulative 12-minute (720-second) watchdog; T8b has a separate 4-minute

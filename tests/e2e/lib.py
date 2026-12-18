@@ -61,6 +61,22 @@ def wait_for(description, condition, timeout=15):
         event.wait(min(0.05, remaining))
 
 
+def host_user_args(engine, *, writer=False):
+    """Share private fixtures with the invoking user, not the image's default UID.
+
+    Docker's ordinary rootful daemon uses host IDs directly. Rootless Podman
+    readers need keep-id as well: --user alone selects a subordinate host UID.
+    Fixture writers use its default rootless mapping instead: container root
+    maps to the invoking user, not host root. This avoids cold keep-id storage
+    remapping exceeding the TLS helper's launch budget on older overlay hosts.
+    Apply only to fixture writers and test-app readers, never the broker.
+    """
+    if writer and Path(engine).name == "podman":
+        return ["--userns=host", "--user", "0:0"]
+    namespace = ["--userns=keep-id"] if Path(engine).name == "podman" else []
+    return [*namespace, "--user", f"{os.getuid()}:{os.getgid()}"]
+
+
 def run_container(engine, *args, **kwargs):
     """Run a one-shot container and remove its image-declared volumes, even on failure."""
     name = "mqttx-e2e-helper-" + uuid.uuid4().hex
@@ -248,7 +264,8 @@ class Stack:
         if auth:
             self.password = secrets.token_hex(24)
             # Runtime-only credential; do not let subprocess errors print its argv.
-            result = run_container(self.engine, "--entrypoint", "mosquitto_passwd",
+            result = run_container(self.engine, *host_user_args(self.engine, writer=True),
+                "--entrypoint", "mosquitto_passwd",
                 "-v", f"{self.directory}:/fixtures:Z", self.broker_image,
                 "-b", "-c", "/fixtures/passwords", "fixture", self.password, check=False)
             require(result.returncode == 0, "runtime password-file generation failed")
@@ -289,8 +306,8 @@ class Stack:
                      command(self.client_command("mosquitto_pub", b) + ["-t", "harness/ready", "-m", "ready", "-q", "1"],
                              timeout=3, check=False).returncode == 0)
             self.ready_brokers.add(broker)
-        # brokers.yaml can contain credentials. The host app and the test app
-        # image (container root, mapped to the host owner) can read mode 0600.
+        # brokers.yaml can contain credentials. The test app is explicitly
+        # mapped to the host owner under both engines, so 0600 stays private.
         write_fixture(self.directory / "brokers.yaml", json.dumps({"brokers": configs}), 0o600)
         write_fixture(self.directory / "rules.yaml", json.dumps({"rules": rules}), 0o644)
         runtime = self.directory / "runtime"
@@ -317,7 +334,10 @@ class Stack:
         else:
             self.app_container = self.prefix + f"-app-{self.generation}"
             environment = [arg for name in getattr(self, "app_env_names", []) for arg in ("--env", name)]
-            self.add_container(self.app_container, "-v", f"{self.directory}:{self.directory}:z",
+            self.add_container(self.app_container, *host_user_args(self.engine),
+                               "--read-only", "--cap-drop", "ALL",
+                               "--security-opt", "no-new-privileges",
+                               "-v", f"{self.directory}:{self.directory}:z",
                                *environment, self.image, *self.app_args)
 
     def stop_app(self):
@@ -396,7 +416,8 @@ class Stack:
         args = ["--status-socket", str(self.directory / "runtime/status.sock"), "status", "--json"]
         # A separate CLI also works while the service is stopped (snapshot fallback).
         output = (command([self.binary, *args]) if self.binary else
-                  run_container(self.engine, "-v", f"{self.directory}:{self.directory}:z",
+                  run_container(self.engine, *host_user_args(self.engine),
+                                "-v", f"{self.directory}:{self.directory}:z",
                                 self.image, *args))
         result = json.loads(output.stdout)
         (self.directory / "cli-status.json").write_text(json.dumps(result, indent=2))

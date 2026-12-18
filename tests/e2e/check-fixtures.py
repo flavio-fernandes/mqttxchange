@@ -89,7 +89,7 @@ def main():
                         mode(directory / "B1.conf", 0o644)
                         mode(directory / "rules.yaml", 0o644)
                         mode(directory / "brokers.yaml", 0o600)
-                        # Container root and the host binary share the host owner.
+                        # The mapped test app and host binary share the host owner.
                         assert (directory / "brokers.yaml").stat().st_uid == os.getuid()
                         if auth:
                             mode(directory / "passwords", 0o644)
@@ -103,7 +103,9 @@ def main():
                         mode(directory / "brokers.yaml", 0o600)
                 print(f"fixture modes: PASS (umask {mask:03o}; host/image; anonymous/auth; rewrites)")
             print("fixture credentials: PASS (brokers.yaml 0600; hash fixture unchanged; no values printed)")
-            # Keep ownership regressions in the existing canonical CI fixture gate.
+            # Keep UID and resource ownership regressions in the canonical gate.
+            from check_identity import contracts as identity_contracts
+            identity_contracts(Path(__file__).parent)
             from check_volumes import contracts
             contracts(Path(__file__).parent)
     finally:
