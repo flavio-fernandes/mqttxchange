@@ -54,10 +54,15 @@ passes with the diagnostics below; a local pass is not hosted evidence.
 Fixture permissions do not depend on the caller's umask: broker `.conf` and
 `rules.yaml` files are explicitly 0644 (settings and paths, no credentials).
 `brokers.yaml` can contain credentials and is explicitly 0600, including rewrites;
-the host app and test app image both read it as its host owner. Fixture writers
-(password hashes and TLS material), the test service, and its probe/status clients
-run with explicit `--user <host-uid>:<host-gid>`. Podman also uses `--userns=keep-id`:
-numeric `--user` alone under rootless Podman would select a subordinate host UID.
+the host app and test app image both read it as its host owner. Under Docker,
+fixture writers (password hashes and TLS material), the test service, and its
+probe/status clients run with explicit `--user <host-uid>:<host-gid>`. Under rootless
+Podman, the service and private readers additionally use `--userns=keep-id`:
+numeric `--user` alone would select a subordinate host UID. Podman fixture writers
+instead use `--userns=host --user 0:0`, the explicit default rootless mapping where
+container root maps to the invoking host user, not host root. This avoids expensive
+cold keep-id image-storage remapping on hosts without idmapped overlay support;
+the TLS helper's 90-second launch budget is unchanged.
 The broker keeps its image identity; its entrypoint and privilege drop are unchanged.
 This is the separate `tests/e2e/Containerfile` image, not the production image:
 the production UID 10001, read-only-rootfs contract and Compose settings are unchanged.

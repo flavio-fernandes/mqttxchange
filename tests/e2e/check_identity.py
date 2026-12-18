@@ -47,10 +47,16 @@ def contracts(source):
                                 "broker/client identity must remain the image default")
                         else:
                             assert "--user" in argv, f"{label}: missing explicit host UID/GID"
-                            assert argv[argv.index("--user") + 1] == "2001:3001", (
-                                f"{label}: wrong host UID/GID")
-                            assert ("--userns=keep-id" in argv) == (Path(engine).name == "podman"), (
-                                f"{label}: wrong engine namespace mapping")
+                            podman = Path(engine).name == "podman"
+                            writer = label in {"password", "TLS"}
+                            default_rootless = podman and writer
+                            expected_user = "0:0" if default_rootless else "2001:3001"
+                            assert argv[argv.index("--user") + 1] == expected_user, (
+                                f"{label}: wrong writer/reader UID/GID mapping")
+                            assert ("--userns=host" in argv) == default_rootless, (
+                                f"{label}: wrong default rootless writer mapping")
+                            assert ("--userns=keep-id" in argv) == (podman and not writer), (
+                                f"{label}: wrong private reader mapping")
                         if label == "service":
                             assert "--read-only" in argv, "service rootfs must be read-only"
                             assert argv[argv.index("--cap-drop") + 1] == "ALL"

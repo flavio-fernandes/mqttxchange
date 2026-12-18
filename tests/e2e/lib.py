@@ -61,13 +61,18 @@ def wait_for(description, condition, timeout=15):
         event.wait(min(0.05, remaining))
 
 
-def host_user_args(engine):
+def host_user_args(engine, *, writer=False):
     """Share private fixtures with the invoking user, not the image's default UID.
 
     Docker's ordinary rootful daemon uses host IDs directly. Rootless Podman
-    needs keep-id as well: --user alone would select a subordinate host UID.
+    readers need keep-id as well: --user alone selects a subordinate host UID.
+    Fixture writers use its default rootless mapping instead: container root
+    maps to the invoking user, not host root. This avoids cold keep-id storage
+    remapping exceeding the TLS helper's launch budget on older overlay hosts.
     Apply only to fixture writers and test-app readers, never the broker.
     """
+    if writer and Path(engine).name == "podman":
+        return ["--userns=host", "--user", "0:0"]
     namespace = ["--userns=keep-id"] if Path(engine).name == "podman" else []
     return [*namespace, "--user", f"{os.getuid()}:{os.getgid()}"]
 
@@ -259,7 +264,7 @@ class Stack:
         if auth:
             self.password = secrets.token_hex(24)
             # Runtime-only credential; do not let subprocess errors print its argv.
-            result = run_container(self.engine, *host_user_args(self.engine),
+            result = run_container(self.engine, *host_user_args(self.engine, writer=True),
                 "--entrypoint", "mosquitto_passwd",
                 "-v", f"{self.directory}:/fixtures:Z", self.broker_image,
                 "-b", "-c", "/fixtures/passwords", "fixture", self.password, check=False)

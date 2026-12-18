@@ -48,7 +48,7 @@ def publish_one(s, broker, topic, payload=None, qos=1, retain=False):
 def tls_material(s):
     # Keys are generated ONLY inside the private run artifacts, never in source.
     script = Path(__file__).with_name("tls-fixture.sh")
-    result = run_container(s.engine, *host_user_args(s.engine), "-v", f"{s.directory}:/fixtures:Z",
+    result = run_container(s.engine, *host_user_args(s.engine, writer=True), "-v", f"{s.directory}:/fixtures:Z",
         "-v", f"{script}:/generate.sh:ro,Z", "docker.io/library/rust:1-bookworm",
         "sh", "/generate.sh", check=False, timeout=90)
     require(result.returncode == 0, "runtime TLS generation failed (no key material printed)")
