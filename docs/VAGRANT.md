@@ -17,19 +17,19 @@ stops provisioning; no hard stage is optional.
 
 Use an x86-64 Linux host with working KVM/libvirt, Vagrant, and the
 `vagrant-libvirt` plugin (`vagrant plugin install vagrant-libvirt`). Your account
-must already have access to libvirt and KVM, and `rsync` must be installed on the
-host for the synced folder. The default provider is libvirt; no
-VirtualBox setup is needed. Internet access is needed for the Debian box,
-packages, Rust toolchains/crates and container images. Docker is installed inside
-the guest, not on the host. Use an otherwise idle VM for the inventory-based tests.
+must already have access to libvirt and KVM. Install the host's `virtiofsd` package:
+Vagrant and the libvirt plugin do not install it for you. The default provider is
+libvirt; no VirtualBox or NFS setup is needed. Internet access is needed for the
+Debian box, packages, Rust toolchains/crates and container images. Docker is
+installed inside the guest, not on the host. Use an otherwise idle VM for the
+inventory-based tests.
 
 The default guest has four CPUs and 4096 MiB RAM. Set `NUM_CPUS` and `NUM_MEM_MB`
 before creation to override these. Nested virtualization is enabled and the
 machine type is q35.
 
-Cold `vagrant up` timing is **not yet measured**. Verification of this checkpoint
-stopped before boot because the test host lacked `rsync`; successful provisioning
-and the full battery remain unverified. This is not a completed VM proof.
+Cold `vagrant up` timing is **not yet measured** for this checkpoint; successful
+provisioning and the full battery still require verification.
 
 ## Provisioners
 
@@ -48,24 +48,24 @@ and the full battery remain unverified. This is not a completed VM proof.
 
 ## Checkout and logs
 
-The host checkout is copied to `/vagrant` through Vagrant's rsync synced folder,
-including uncommitted source changes and Git metadata. Run `vagrant rsync` after
-host edits, before running `mqttx` again (or use `vagrant rsync-auto` while editing).
-This is **one-way**, not a live shared mount: guest edits and logs do not sync back.
-The draft's virtiofs mount could not start: libvirt reported
-`Unable to find a satisfying virtiofsd`. Rsync avoids that additional host daemon
-and its UID mapping requirements; shared memory backing is no longer necessary.
-`.vagrant/`, `target/` and E2E scratch/output directories are excluded from sync.
-Build products go to the guest checkout's `target/`, which the project harness expects;
-per-stage local-check logs are under `target/ci-local/`. Provisioning prefers
-`/vagrant/mqttxchange` if that is a complete checkout, then `/vagrant`. With neither,
-it uses `~/mqttxchange`, cloning upstream main only if that path does not exist.
-It never pulls, resets or switches an existing checkout.
+The host checkout is mounted read-write at `/vagrant` using **virtiofs**, with
+shared memory backing. Its explicit type replaces the provider's default NFS
+folder. This retains the draft's live, bidirectional shared tree: uncommitted
+host edits are immediately available and guest edits/build artifacts appear on
+the host. Host and guest numeric UIDs must permit writing to the checkout; check
+`id` on the host and `vagrant ssh -c id` before using a checkout owned by another
+account. Do not broadly change ownership or permissions of an existing checkout.
+
+Build products go to the shared checkout's `target/`, which the project harness
+expects; per-stage local-check logs are under `target/ci-local/`. Provisioning
+prefers `/vagrant/mqttxchange` if that is a complete checkout, then `/vagrant`.
+With neither, it uses `~/mqttxchange`, cloning upstream main only if that path
+does not exist. It never pulls, resets or switches an existing checkout.
 
 Do not keep credentials in a checkout shared with the disposable VM. `.vagrant/`
-contains machine-local state and the generated SSH identity and is git-ignored.
-Use `vagrant ssh` for interactive work. The Docker group grants root-equivalent
-access **inside this disposable guest**.
+contains machine-local state and the generated SSH identity and is git-ignored,
+not hidden from the guest. Use `vagrant ssh` for interactive work. The Docker
+group grants root-equivalent access **inside this disposable guest**.
 
 ## Stop or destroy
 
@@ -74,7 +74,6 @@ vagrant halt       # keep the disk for another session
 vagrant destroy -f # delete this guest and its disk
 ```
 
-Destroying the VM deletes guest edits, build products and logs; save anything you
-need first. It does not delete the host checkout or the cached base box.
-No Vagrant job runs in project CI; VM execution is a local
-contributor workflow.
+Destroying the VM deletes files on its private disk; save anything needed there
+first. The host checkout, shared build products/logs and cached base box remain.
+No Vagrant job runs in project CI; VM execution is a local contributor workflow.

@@ -13,11 +13,14 @@ Vagrant.configure("2") do |config|
   config.vm.box = "debian/bookworm64"
   config.vm.hostname = "mqttx-dev"
 
-  config.vm.provider "libvirt" do |lv, override|
-    # Avoid requiring virtiofsd on the host. Refresh edits with `vagrant rsync`.
-    # Keep generated guest artifacts and the host's SSH identity out of the sync.
-    override.vm.synced_folder ".", "/vagrant", type: "rsync",
-      rsync__exclude: [".vagrant/", "target/", "tests/e2e/.tmp/", "tests/e2e/out/"]
+  # Explicit type also replaces libvirt's default NFS synced folder.
+  config.vm.synced_folder ".", "/vagrant", type: "virtiofs"
+
+  config.vm.provider "libvirt" do |lv|
+    lv.memorybacking :access, :mode => "shared"
+    lv.memorybacking :source, :type => "memfd"
+    # Host and guest numeric UIDs must permit writing through this shared mount.
+    # https://libvirt.org/kbase/virtiofs.html#running-unprivileged
 
     lv.cpus = ENV.fetch("NUM_CPUS", "4").to_i
     lv.memory = ENV.fetch("NUM_MEM_MB", "4096").to_i
