@@ -11,34 +11,25 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Make the kernel name the failing syscall
+      - name: Trace only the config open, nothing truncated
         run: |
           set +e
           IMG=$(python3 -c "import sys; sys.path.insert(0,'tests/e2e'); import lib; print(lib.DEFAULT_BROKER_IMAGE)")
           podman pull -q "$IMG" >/dev/null 2>&1
-          echo "=== image arch vs host ==="
-          podman image inspect "$IMG" --format '{{.Architecture}} {{.Os}} variant={{.Variant}}'
-          uname -m
-          echo "=== strace the open, as root, unconfined ==="
           podman run --rm --network host --user 0:0 --security-opt seccomp=unconfined \
             --cap-add SYS_PTRACE --entrypoint sh "$IMG" -c '
               set +e
-              uname -m
               printf "listener 1883 0.0.0.0\npersistence false\n" > /tmp/c.conf
               chmod 644 /tmp/c.conf
-              ls -l /tmp/c.conf
-              echo "--- cat works? ---"
-              cat /tmp/c.conf
-              echo "--- mosquitto plain ---"
-              mosquitto -c /tmp/c.conf --test-config 2>&1
-              echo "rc=$?"
-              echo "--- mosquitto -h (does the binary work at all?) ---"
-              mosquitto -h 2>&1 | head -5
-              echo "--- install strace ---"
-              apk add --no-cache strace >/dev/null 2>&1 && echo strace-ok || echo strace-failed
-              echo "--- strace open-family only ---"
-              strace -f -e trace=open,openat,openat2,access,faccessat,faccessat2,statx,stat \
-                mosquitto -c /tmp/c.conf --test-config 2>&1 | grep -iE "c\.conf|ENOENT|EACCES|EPERM|EINVAL|exited" | head -30
+              apk add --no-cache strace >/dev/null 2>&1 || echo strace-failed
+              strace -f -o /tmp/tr.txt mosquitto -c /tmp/c.conf --test-config >/dev/null 2>&1
+              echo "=== every line mentioning c.conf ==="
+              grep -n "c\.conf" /tmp/tr.txt
+              echo "=== any openat2 at all? ==="
+              grep -c "openat2" /tmp/tr.txt
+              echo "=== last 25 syscalls before exit ==="
+              tail -25 /tmp/tr.txt
+              echo "=== does mosquitto accept --test-config? ==="
+              mosquitto -h 2>&1 | grep -iE "test-config|config file|-c " | head -6
             '
-          echo "step_rc=$?"
           exit 0
