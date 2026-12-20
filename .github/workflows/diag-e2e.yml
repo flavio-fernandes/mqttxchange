@@ -11,55 +11,47 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Engine facts
-        run: |
-          podman --version; which crun runc 2>/dev/null
-          crun --version 2>/dev/null | head -2 || true
-          podman info --format '{{.Host.OCIRuntime.Name}} {{.Host.OCIRuntime.Version}}' || true
-      - name: Reproduce the exact fixture tree and vary ONE thing at a time
+      - name: What the container actually sees — FIRST, so it cannot be truncated
         run: |
           set +e
           IMG=$(python3 -c "import sys; sys.path.insert(0,'tests/e2e'); import lib; print(lib.DEFAULT_BROKER_IMAGE)")
-          echo "IMG=$IMG"
           podman pull -q "$IMG" >/dev/null 2>&1
-          # Exactly what check-fixtures.py builds: umask 077, TemporaryDirectory (0700),
-          # scenario dir chmod 0755, config file 0644.
           umask 077
           BASE=$(mktemp -d -p /tmp mqttx-fixture-XXXXXXXX)
           mkdir -p "$BASE/live"; chmod 755 "$BASE/live"
           CONF="$BASE/live/B1.conf"
           printf 'listener 1883 0.0.0.0\npersistence false\nlog_type all\nsys_interval 1\n' > "$CONF"
           chmod 644 "$CONF"
-          echo "### host modes"; stat -c '%a %U:%G %n' "$BASE" "$BASE/live" "$CONF"
-
-          run_variant () {
-            local label="$1"; shift
-            out=$(podman run --rm --name "v$RANDOM" "$@" --entrypoint mosquitto "$IMG" \
-                    -c /mosquitto/config/mosquitto.conf --test-config 2>&1)
-            printf '%-42s rc=%s %s\n' "$label" "$?" "$(echo "$out" | tail -1)"
-          }
-
-          echo "### variants"
-          run_variant "exact (user 1883, net host, :ro,z)" --network host --user 1883:1883 -v "$CONF:/mosquitto/config/mosquitto.conf:ro,z"
-          run_variant "no :z"                               --network host --user 1883:1883 -v "$CONF:/mosquitto/config/mosquitto.conf:ro"
-          run_variant "no --network host"                   --user 1883:1883 -v "$CONF:/mosquitto/config/mosquitto.conf:ro,z"
-          run_variant "no --user (image default)"           --network host -v "$CONF:/mosquitto/config/mosquitto.conf:ro,z"
-          run_variant "--userns=keep-id"                    --network host --user 1883:1883 --userns=keep-id -v "$CONF:/mosquitto/config/mosquitto.conf:ro,z"
-          run_variant "directory mount, not file"           --network host --user 1883:1883 -v "$BASE/live:/mosquitto/config:ro,z"
-
-          echo "### parent 0700 -> 0755, then exact again"
-          chmod 755 "$BASE"
-          run_variant "exact, traversable parent"           --network host --user 1883:1883 -v "$CONF:/mosquitto/config/mosquitto.conf:ro,z"
-
-          echo "### what the container actually sees (exact mount)"
-          chmod 700 "$BASE"
+          echo "### host side"
+          stat -c '%a %U:%G %n' "$BASE" "$BASE/live" "$CONF"
+          findmnt -no FSTYPE,OPTIONS --target /tmp
+          echo "### inside the container, exact mount"
           podman run --rm --network host --user 1883:1883 \
             -v "$CONF:/mosquitto/config/mosquitto.conf:ro,z" --entrypoint sh "$IMG" -c \
-            'id; echo "--- stat ---"; stat -c "%a %u:%g %n" /mosquitto/config/mosquitto.conf 2>&1; echo "--- read ---"; head -1 /mosquitto/config/mosquitto.conf 2>&1' 2>&1
+            'id; echo "-- stat --"; stat -c "%a %u:%g %n" /mosquitto/config/mosquitto.conf; echo "-- parents --"; stat -c "%a %u:%g %n" /mosquitto /mosquitto/config; echo "-- read --"; head -1 /mosquitto/config/mosquitto.conf'
+          echo "exit=$?"
+          echo "### the real error, in full"
+          podman run --rm --network host --user 1883:1883 \
+            -v "$CONF:/mosquitto/config/mosquitto.conf:ro,z" --entrypoint mosquitto "$IMG" \
+            -c /mosquitto/config/mosquitto.conf --test-config
+          echo "exit=$?"
           exit 0
-      - name: The harness probe itself, for comparison
+      - name: Variants, full output each
         run: |
           set +e
-          python3 tests/e2e/check-fixtures.py --live 2>&1 | tail -5
-          echo "harness_rc=$?"
+          printf 'listener 1883 0.0.0.0\npersistence false\nlog_type all\n' > /tmp/flat.conf
+          chmod 644 /tmp/flat.conf
+          IMG=$(python3 -c "import sys; sys.path.insert(0,'tests/e2e'); import lib; print(lib.DEFAULT_BROKER_IMAGE)")
+          umask 077
+          BASE=$(mktemp -d -p /tmp mqttx-fixture-XXXXXXXX)
+          mkdir -p "$BASE/live"; chmod 755 "$BASE/live"
+          CONF="$BASE/live/B1.conf"
+          printf 'listener 1883 0.0.0.0\npersistence false\nlog_type all\n' > "$CONF"; chmod 644 "$CONF"
+          v () { local l="$1"; shift; echo "--- $l"; podman run --rm "$@" --entrypoint mosquitto "$IMG" \
+                 -c /mosquitto/config/mosquitto.conf --test-config 2>&1 | sed 's/^/    /'; echo "    rc=${PIPESTATUS[0]}"; }
+          v "exact"                 --network host --user 1883:1883 -v "$CONF:/mosquitto/config/mosquitto.conf:ro,z"
+          v "dir mount not file"    --network host --user 1883:1883 -v "$BASE/live:/mosquitto/config:ro,z"
+          v "config copied to /tmp root (no 0700 parent)" --network host --user 1883:1883 -v "/tmp/flat.conf:/mosquitto/config/mosquitto.conf:ro,z"
+          chmod 755 "$BASE"
+          v "exact, parent 0755"    --network host --user 1883:1883 -v "$CONF:/mosquitto/config/mosquitto.conf:ro,z"
           exit 0
