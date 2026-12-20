@@ -14,13 +14,11 @@ Vagrant.configure("2") do |config|
   config.vm.hostname = "mqttx-dev"
 
   # Explicit type also replaces libvirt's default NFS synced folder.
-  config.vm.synced_folder ".", "/vagrant", type: "virtiofs"
+  # Rsync gives the guest a writable checkout even when host/guest UIDs differ.
+  config.vm.synced_folder ".", "/vagrant", type: "rsync",
+    rsync__exclude: [".vagrant/", "target/", "tests/e2e/.tmp/", "tests/e2e/out/"]
 
   config.vm.provider "libvirt" do |lv|
-    lv.memorybacking :access, :mode => "shared"
-    lv.memorybacking :source, :type => "memfd"
-    # Host and guest numeric UIDs must permit writing through this shared mount.
-    # https://libvirt.org/kbase/virtiofs.html#running-unprivileged
 
     lv.cpus = ENV.fetch("NUM_CPUS", "4").to_i
     lv.memory = ENV.fetch("NUM_MEM_MB", "4096").to_i
