@@ -46,10 +46,10 @@ tag; `MQTTX_MOSQUITTO_IMAGE` changes the broker/client image (default
 the Mosquitto 2.1.4 multi-platform index). Broker and client use the same pinned
 bytes per platform. Digest updates are deliberate commits; custom overrides
 should also use a reviewed digest. Run the complete harness, including T8b, under
-`umask 077` when checking hosted-runner parity. The hosted `e2e` job is temporarily
-removed from the PR gate after unexplained broker config-open failures. The other
-six jobs are unchanged. Restore E2E in a separate commit only after a hosted run
-passes with the diagnostics below; a local pass is not hosted evidence.
+`umask 077` when checking hosted-runner parity. The hosted `e2e` job is part of
+the eight-job PR gate and is pinned to `ubuntu-24.04`: Ubuntu 26.04's container
+stack makes Mosquitto's config `open()` return `EACCES` (see the pin's comment in
+[ci.yml](../../.github/workflows/ci.yml)). A local pass is not hosted evidence.
 
 Fixture permissions do not depend on the caller's umask: broker `.conf` and
 `rules.yaml` files are explicitly 0644 (settings and paths, no credentials).
@@ -103,12 +103,13 @@ phase, elapsed/allowed seconds, active scenario and interrupted Python operation
 An overrun during cleanup is identified as `stack.finish/cleanup`. Diagnostics
 also go to that scenario's `failure.txt` for the CI failure upload.
 
-The retained `e2e-budget` CI job derives the future E2E timeout from the same module:
+The `e2e-budget` CI job derives the active `e2e` timeout from the same module:
 twice the combined phase budgets plus eight minutes for toolchain installation,
 cold compilation, image pulls and log upload (40 minutes currently). This provides
 hosted-runner job headroom without loosening either scenario-phase watchdog.
 Change the timing specification there, not a second workflow literal. The
-deadline/accounting regressions still run in local CI.
+deadline/accounting regressions run in local CI; `tests/e2e/check-deadline.py`
+asserts the shared timeout and the eight-job gate.
 
 ## Evidence and ownership
 

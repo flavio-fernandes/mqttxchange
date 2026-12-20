@@ -14,12 +14,8 @@
 **Move MQTT messages between brokers, the way you'd explain it out loud:** *take whatever shows up
 on this topic over here, and publish it over there.*
 
-Two small YAML files, one static binary, and nothing to change on any broker.
-
-> ### 🚧 Status: early development
->
-> Working toward **v0.1.0**. There is no published release or container image yet;
-> build from source with the quickstart below. `main` is still in development.
+Two small YAML files, one static binary, and nothing to change on any broker —
+see [the big picture](ARCHITECTURE.md#the-big-picture).
 
 ## Quickstart: watch a message cross two brokers
 
@@ -75,7 +71,7 @@ its source broker may never reach the destination. This is not a store-and-forwa
 See [delivery and queue semantics](CONFIGURATION.md#routing-retained-clears-and-runtime-accounting).
 
 Strict YAML, TLS (including mutual TLS), shared or `unique` sessions, topic/payload prefixes,
-best-effort loop detection and optional Prometheus metrics are available on `main`.
+best-effort loop detection and optional Prometheus metrics are available in v0.1.0.
 The [documentation](#documentation) below covers their limits and operation.
 
 ## How you configure it

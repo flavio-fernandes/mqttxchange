@@ -282,7 +282,8 @@ mount for configs so atomic host-side config replacements remain visible.
 The image contains CA roots for TLS brokers; supply credentials at runtime (see
 [sources and secrets](CONFIGURATION.md#sources-and-secrets)), never in a build context.
 
-The static image and Compose check run in a **separate CI job**. The existing
-`tests/e2e/run.sh` exercises a feature-enabled host binary locally; it is not
-currently run by hosted CI. Dependency advisory, license and source checks
+The static image and Compose check run in a **separate CI job**. The hosted `e2e`
+job runs `tests/e2e/run.sh` with a feature-enabled host binary on every PR. It is
+pinned to `ubuntu-24.04` because Ubuntu 26.04's container stack makes Mosquitto's
+config `open()` return `EACCES`. The suite also runs locally. Dependency advisory, license and source checks
 (`cargo deny --locked check`) run weekly and on manual dispatch, not on every PR.
