@@ -2,6 +2,9 @@
 /target/
 **/*.rs.bk
 
+# Local development VM state (includes SSH identity)
+.vagrant/
+
 # Live configuration — NEVER commit these. Only examples/*.example.yaml belong in the repo.
 /brokers.yaml
 /rules.yaml
