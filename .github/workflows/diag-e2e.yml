@@ -19,7 +19,8 @@ jobs:
       - name: Reproduce the exact fixture tree and vary ONE thing at a time
         run: |
           set +e
-          IMG=docker.io/library/eclipse-mosquitto:2.1.4
+          IMG=$(python3 -c "import sys; sys.path.insert(0,'tests/e2e'); import lib; print(lib.DEFAULT_BROKER_IMAGE)")
+          echo "IMG=$IMG"
           podman pull -q "$IMG" >/dev/null 2>&1
           # Exactly what check-fixtures.py builds: umask 077, TemporaryDirectory (0700),
           # scenario dir chmod 0755, config file 0644.
