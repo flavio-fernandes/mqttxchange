@@ -128,10 +128,12 @@ if $purge; then
         /etc/systemd/system /usr/local/bin /var/lib; do
         [[ $protected/ != "$config_dir/"* ]] || fail 'refusing to purge a system directory or an ancestor of installed artifacts'
     done
-    # List ALL existing purge paths before deleting anything. Do not follow nested
+    # List ALL existing removal paths before deleting anything. Do not follow nested
     # symlinks or print file contents. Read permission is required even for dry-run;
     # fail closed rather than present an incomplete inventory of private config.
-    for path in "$config_dir" "$state_dir"; do
+    for path in "$unit_file" "$dropin_dir" "$binary" \
+        /usr/local/bin/reload_config_mqttxchange.sh /usr/local/bin/tail_log_mqttxchange.sh \
+        "$config_dir" "$state_dir"; do
         if exists "$path"; then
             find -P "$path" -print0 | while IFS= read -r -d '' item; do
                 printf 'uninstall: will delete %q\n' "$item"
@@ -153,7 +155,7 @@ if exists "$unit_file"; then
     touched=true
 fi
 # RuntimeDirectory=/run/mqttxchange is removed by systemd on stop, not by us.
-stage=unit-removal
+stage='unit-removal'
 remove_path "$unit_file"
 if exists "$dropin_dir"; then
     # Intentionally includes co-located operator drop-ins; see DEPLOY.md.
@@ -163,7 +165,7 @@ if exists "$dropin_dir"; then
 fi
 stage=reload
 if $touched; then as_root systemctl daemon-reload; fi
-stage=binary-removal
+stage='binary-removal'
 for path in "$binary" /usr/local/bin/reload_config_mqttxchange.sh /usr/local/bin/tail_log_mqttxchange.sh; do
     remove_path "$path"
 done

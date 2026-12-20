@@ -359,6 +359,8 @@ class UninstallTests(unittest.TestCase):
         self.SNAPSHOT.write_text('all_time:\n  forwarded: 7\n')
         os.chmod(self.SNAPSHOT, 0o640)
         os.chown(self.SNAPSHOT, account.pw_uid, gid)
+        (self.config / 'mqttxchange.env').write_text('# operator environment\n')
+        (self.config / 'mqttxchange.env').chmod(0o600)
 
     def assert_installer_paths_gone(self):
         for path in (self.UNIT, self.DROPIN, self.DROPIN_DIR, self.BINARY, *self.HELPERS):
@@ -366,7 +368,7 @@ class UninstallTests(unittest.TestCase):
 
     def data_paths(self):
         return (self.config, self.config / 'brokers.yaml', self.config / 'rules.yaml',
-                self.STATE, self.SNAPSHOT)
+                self.config / 'mqttxchange.env', self.STATE, self.SNAPSHOT)
 
     def snapshot(self, paths):
         result = {}
@@ -381,7 +383,8 @@ class UninstallTests(unittest.TestCase):
             self.assertFalse(os.path.lexists(path), path)
 
     def assert_purge_list(self, output):
-        for path in self.data_paths():
+        for path in (*self.data_paths(), self.UNIT, self.DROPIN_DIR, self.DROPIN,
+                     self.BINARY, *self.HELPERS):
             self.assertIn(f'uninstall: will delete {path}\n', output)
             self.assertLess(output.index(f'uninstall: will delete {path}\n'),
                             output.index('uninstall: removed'))
@@ -481,6 +484,7 @@ class UninstallTests(unittest.TestCase):
             pwd.getpwnam('someoneelse')
         with self.assertRaises(KeyError):
             grp.getgrnam('servicegroup')
+        print('contract row 4: PASS (artifacts/config/state/passwd/group gone)')
 
     def test_row_5_dry_runs_touch_nothing(self):
         self.run_install('--user', 'someoneelse', '--group', 'servicegroup')

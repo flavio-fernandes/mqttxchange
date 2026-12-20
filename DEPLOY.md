@@ -103,7 +103,7 @@ is systemd's `RuntimeDirectory`, cleaned up on stop; the script never deletes it
 | Flag | Effect |
 |------|--------|
 | (none) | The service unit, drop-in directory, binary and helpers are removed. The configuration directory, the state directory `/var/lib/mqttxchange` and the service account are kept. |
-| `--purge` | Lists every existing config/state path before deleting these directories and their contents; rejects symlinked directory paths. Keeps the account. |
+| `--purge` | Lists every path to be removed, including config/state contents, before deletion; rejects symlinked directory paths. Keeps the account. |
 | `--remove-user` | Also deletes the service account (`userdel` + `groupdel`), learned from the managed drop-in unless `--user`/`--group` override it. Your data still survives. |
 
 **Warning: `--purge` destroys credentials and counter history. Back up config and
