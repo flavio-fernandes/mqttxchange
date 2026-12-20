@@ -6,8 +6,8 @@ message, or a platform you'd want this to run on.
 
 ## Before you open a pull request
 
-Open an issue first if the change is more than a typo. `main` is moving quickly toward v0.1.0 and
-some areas are actively being written, so a heads-up saves us both a rebase.
+Open an issue first if the change is more than a typo. Discussing the scope and compatibility
+with released versions before starting helps avoid duplicated work and unnecessary rebases.
 
 ## The bar for code
 
