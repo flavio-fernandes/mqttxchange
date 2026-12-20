@@ -14,11 +14,10 @@ Vagrant.configure("2") do |config|
   config.vm.hostname = "mqttx-dev"
 
   config.vm.provider "libvirt" do |lv, override|
-    lv.memorybacking :access, :mode => "shared"
-    lv.memorybacking :source, :type => "memfd"
-    # Check host/guest UID mapping before writing through virtiofs.
-    # https://libvirt.org/kbase/virtiofs.html#running-unprivileged
-    override.vm.synced_folder ".", "/vagrant", type: "virtiofs"
+    # Avoid requiring virtiofsd on the host. Refresh edits with `vagrant rsync`.
+    # Keep generated guest artifacts and the host's SSH identity out of the sync.
+    override.vm.synced_folder ".", "/vagrant", type: "rsync",
+      rsync__exclude: [".vagrant/", "target/", "tests/e2e/.tmp/", "tests/e2e/out/"]
 
     lv.cpus = ENV.fetch("NUM_CPUS", "4").to_i
     lv.memory = ENV.fetch("NUM_MEM_MB", "4096").to_i

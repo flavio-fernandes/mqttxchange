@@ -23,8 +23,8 @@ packages, Rust toolchains/crates and container images. Docker is installed insid
 the guest, not on the host. Use an otherwise idle VM for the inventory-based tests.
 
 The default guest has four CPUs and 4096 MiB RAM. Set `NUM_CPUS` and `NUM_MEM_MB`
-before creation to override these. Nested virtualization is enabled. The libvirt
-configuration uses q35 and shared memfd memory backing for virtiofs.
+before creation to override these. Nested virtualization is enabled and the
+machine type is q35.
 
 Cold `vagrant up` timing: not yet measured; this checkpoint is awaiting execution.
 
@@ -45,9 +45,15 @@ Cold `vagrant up` timing: not yet measured; this checkpoint is awaiting executio
 
 ## Checkout and logs
 
-The host checkout is shared at `/vagrant` through virtiofs, including uncommitted
-changes. Host and guest UID mapping must permit the guest user to write there.
-Build products go to the checkout's `target/`, which the project harness expects;
+The host checkout is copied to `/vagrant` through Vagrant's rsync synced folder,
+including uncommitted source changes and Git metadata. Run `vagrant rsync` after
+host edits, before running `mqttx` again (or use `vagrant rsync-auto` while editing).
+This is **one-way**, not a live shared mount: guest edits and logs do not sync back.
+The draft's virtiofs mount could not start: libvirt reported
+`Unable to find a satisfying virtiofsd`. Rsync avoids that additional host daemon
+and its UID mapping requirements; shared memory backing is no longer necessary.
+`.vagrant/`, `target/` and E2E scratch/output directories are excluded from sync.
+Build products go to the guest checkout's `target/`, which the project harness expects;
 per-stage local-check logs are under `target/ci-local/`. Provisioning prefers
 `/vagrant/mqttxchange` if that is a complete checkout, then `/vagrant`. With neither,
 it uses `~/mqttxchange`, cloning upstream main only if that path does not exist.
@@ -65,6 +71,7 @@ vagrant halt       # keep the disk for another session
 vagrant destroy -f # delete this guest and its disk
 ```
 
-Destroying the VM does not delete files written into the shared host checkout or
-the cached base box. No Vagrant job runs in project CI; VM execution is a local
+Destroying the VM deletes guest edits, build products and logs; save anything you
+need first. It does not delete the host checkout or the cached base box.
+No Vagrant job runs in project CI; VM execution is a local
 contributor workflow.
