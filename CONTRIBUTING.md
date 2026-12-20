@@ -38,6 +38,19 @@ end-to-end harness reference.
    scripts/ci-local.sh all
    ```
 
+   Run just the packaging gate with `scripts/ci-local.sh packaging` (also included
+   in `all`). Docker runs `packaging/test-install.py` as root in a disposable Debian
+   container with a read-only source mount; Python is installed inside that container.
+   This needs Docker daemon access and network access to the image registry and Debian
+   package repositories. A missing engine or failed setup is a failure, never a skip.
+   The suite uses real filesystem/account operations and toolchain/service-manager
+   doubles; it does not prove a live systemd service. Never run it directly on a host
+   or remove its disposable-container guard. CI runs it in the existing `test` job.
+   Only the verdict and elapsed seconds (including setup) print locally on success;
+   full output is in `target/ci-local/packaging.log`. Failure prints the last 40 lines
+   and log path. With a remote Docker daemon or a Docker socket mounted into a build
+   container, the checkout must also exist at the same absolute path on the daemon host.
+
    Run just the quickstart gate with `scripts/ci-local.sh quickstart`. It runs
    `docker compose build`, `docker compose up -d`, the existing demo/hardening/status
    verifier, and `docker compose down --volumes`. It checks the complete engine inventory
