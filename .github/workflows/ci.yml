@@ -61,6 +61,40 @@ jobs:
       - id: budget
         run: printf 'minutes=%s\n' "$(python3 tests/e2e/budgets.py)" >> "$GITHUB_OUTPUT"
 
+  e2e:
+    # Ubuntu 26.04's container stack fails Mosquitto config opens (EACCES).
+    # Keep this pin: operator diagnostics C12f-DIAGNOSTICS.md, Addendum 3.
+    runs-on: ubuntu-24.04
+    needs: e2e-budget
+    timeout-minutes: ${{ fromJSON(needs.e2e-budget.outputs.minutes) }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install stable
+        run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: e2e-stable
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev podman
+      - name: Build host binary (image build is a separate job)
+        run: cargo build --locked --features http-metrics
+      - name: Check fixture permissions and the shared deadline contract
+        run: |
+          python3 tests/e2e/check-fixtures.py --live
+          python3 tests/e2e/check-deadline.py
+      - name: Run every scenario with the host binary
+        run: |
+          umask 077
+          MQTTX_BIN="$PWD/target/debug/mqttxchange" tests/e2e/run.sh
+      - name: Preserve failure diagnostics, never generated credentials
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: e2e-logs
+          path: |
+            target/e2e/**/*.log
+            target/e2e/**/failure.txt
+
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 25

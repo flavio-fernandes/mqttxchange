@@ -122,15 +122,20 @@ def main():
         fixture(args.driver, name, mode)
     workflow = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
     text = workflow.read_text()
-    # E2E is deliberately out of the gate pending a diagnosable hosted pass.
-    # Restore its shared timeout assertion in the separate re-enablement commit.
+    # Keep the exact gate and bind E2E's hosted timeout to the shared phase budgets.
     jobs = text.split("\njobs:\n", 1)[1]
     assert set(re.findall(r"^  ([\w-]+):$", jobs, re.MULTILINE)) == {
-        "lint", "test", "msrv", "e2e-budget", "image", "quickstart", "hygiene"}
+        "lint", "test", "msrv", "e2e-budget", "e2e", "image", "quickstart", "hygiene"}
+    e2e_job = re.search(r"^  e2e:\n(.*?)(?=^  [\w-]+:|\Z)", jobs, re.MULTILINE | re.DOTALL)
+    assert e2e_job is not None
+    assert "    needs: e2e-budget\n" in e2e_job[1]
+    assert "    timeout-minutes: ${{ fromJSON(needs.e2e-budget.outputs.minutes) }}\n" in e2e_job[1]
+    assert "    runs-on: ubuntu-24.04\n" in e2e_job[1]
+    assert 'MQTTX_BIN="$PWD/target/debug/mqttxchange" tests/e2e/run.sh' in e2e_job[1]
     assert "$(python3 tests/e2e/budgets.py)" in text
     emitted = subprocess.check_output([sys.executable, str(Path(__file__).with_name("budgets.py"))], text=True)
     assert int(emitted) == CI_TIMEOUT_MINUTES == 40
-    print(f"deadline CI budget: PASS ({CI_TIMEOUT_MINUTES} minutes; budget retained; E2E out of seven-job gate)")
+    print(f"deadline CI budget: PASS ({CI_TIMEOUT_MINUTES} minutes; shared E2E timeout; eight-job gate)")
     if args.live:
         live(args.live)
 
