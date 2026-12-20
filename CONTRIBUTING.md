@@ -25,6 +25,10 @@ Everything here is enforced by CI, so you'll see it fail if you skip it:
 
 ## Running the tests
 
+For an isolated Debian development machine with the toolchains installed, see
+[the Vagrant development VM](docs/VAGRANT.md). `vagrant up` prepares the machine;
+`vagrant provision --provision-with mqttx` explicitly runs the full battery.
+
 The commands below need Linux, Bash, Python 3, and a Rust toolchain. `all` and `quickstart`
 also require Docker daemon access and Docker Compose; the end-to-end suite supports
 rootless Podman or Docker. No host MQTT clients, credentials, or LAN services are needed.
