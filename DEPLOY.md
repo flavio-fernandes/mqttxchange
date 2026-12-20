@@ -80,6 +80,66 @@ reviewed revision instead. Do not treat a partially completed run as a deploymen
 A failed post-install probe can leave an active, reconnecting service; explicitly
 stop it if that is not wanted. No existing environment file is overwritten.
 
+## Uninstall
+
+`packaging/uninstall.sh` stops and disables the service, removes
+`/etc/systemd/system/mqttxchange.service` and its entire `.service.d` drop-in
+directory, reloads systemd, then removes `/usr/local/bin/mqttxchange` and the two
+helpers `/usr/local/bin/reload_config_mqttxchange.sh` and
+`/usr/local/bin/tail_log_mqttxchange.sh`. Run it from the reviewed source checkout;
+it uses noninteractive sudo for system changes when not root:
+
+```sh
+packaging/uninstall.sh
+```
+
+By default it keeps `/etc/mqttxchange` (or `--config-dir`) and all contents,
+including `brokers.yaml`, `rules.yaml` and any `mqttxchange.env`: these are your
+configuration and may contain credentials. It keeps `/var/lib/mqttxchange`,
+including `status.yaml` and its all-time counters. It also keeps the service user
+and group: they may predate the install or own unrelated files. `/run/mqttxchange`
+is systemd's `RuntimeDirectory`, cleaned up on stop; the script never deletes it.
+
+| Flag | Effect |
+|------|--------|
+| (none) | The service unit, drop-in directory, binary and helpers are removed. The configuration directory, the state directory `/var/lib/mqttxchange` and the service account are kept. |
+| `--purge` | Lists every existing config/state path before deleting these directories and their contents; rejects symlinked directory paths. Keeps the account. |
+| `--remove-user` | Also deletes the service account (`userdel` + `groupdel`), learned from the managed drop-in unless `--user`/`--group` override it. Your data still survives. |
+
+**Warning: `--purge` destroys credentials and counter history. Back up config and
+state first.** It removes every file under those two directories, including files
+you added. `--remove-user` is independent: neither opt-in implies the other.
+Combine them only when both deletions are intended. Account removal never uses
+`userdel -r`, so it does not delete unrelated account-owned files or home directories.
+
+```sh
+packaging/uninstall.sh --dry-run
+sudo -n packaging/uninstall.sh --purge --dry-run
+sudo -n packaging/uninstall.sh --purge
+packaging/uninstall.sh --remove-user
+```
+
+`--dry-run` performs validation and prints actions without writes or service
+changes. A purge inventory requires read access to all config/state paths, even
+in dry-run, so use `sudo -n` for private directories. Symlink checks apply in both
+modes; nested symlink targets are never followed. Purging broad system directories
+such as `/etc` or ancestors of installed artifacts is refused: remove data from
+such non-dedicated locations manually. Do not modify these trees concurrently
+with uninstall. `--config-dir` has exactly the installer's path syntax (including
+its rejection of dots); pass the same custom directory you installed with.
+
+`--user` and `--group` default to `mqttxchange` when no managed override exists.
+With `--remove-user`, the script reads the managed `10-user.conf` as constrained
+data; malformed content is refused, and explicit account flags override the
+respective value. After a prior default uninstall has deleted that drop-in, pass
+the former custom account explicitly when removing it. Repeating default uninstall
+or running it on a clean host is harmless. Other failures are nonzero and report
+the phase; removal is not transactional.
+
+Deleting the drop-in directory takes *your* operator drop-ins with the managed
+`10-user.conf`. Back up co-located drop-ins before uninstalling and restore only
+the ones you still want after reinstalling; a stale account override is not retained.
+
 ## Using an existing service account
 
 ```sh
