@@ -27,9 +27,17 @@ The default guest has four CPUs and 4096 MiB RAM. Set `NUM_CPUS` and `NUM_MEM_MB
 before creation to override these. Nested virtualization is enabled and the
 machine type is q35.
 
-Cold `vagrant up` timing for the rsync configuration is **not yet measured**;
-the previous virtiofs configuration took 351 seconds but could not write the
-shared checkout. The full battery still requires verification.
+Measured cold `vagrant up`: **346 seconds**, using Vagrant 2.4.9,
+vagrant-libvirt 0.12.2 and the default four-CPU/4096-MiB guest. This was a newly
+created guest with uncached guest packages/toolchains but an already cached
+`debian/bookworm64` base box; box download time is not included. It ran `system`
+and `rust`, not `mqttx`.
+
+**Verification is incomplete:** the named `mqttx` provisioner started, but the
+host filesystem filled and libvirt paused the VM during the local-check battery.
+The host had only 7.6 GiB available before the run; that was insufficient. Reserve
+additional host storage for the growing guest disk, build products and container
+layers. The final success marker has not yet been reached.
 
 ## Provisioners
 
