@@ -1,0 +1,58 @@
+name: diag-e2e
+# THROWAWAY diagnostic branch for card C12f. Not for main.
+# Reproduces the exact hosted conditions under which the e2e job failed twice,
+# using the current harness, which now emits engine/mount diagnostics on a
+# broker-readiness failure. Deliberately a separate file so the seven-job
+# assertion in tests/e2e/check-deadline.py (which parses ci.yml only) is untouched.
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install stable
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Install container engine if missing
+        run: |
+          if ! command -v podman >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y podman
+          fi
+      - name: Record the engine, which is the open question
+        run: |
+          echo "=== podman --version ==="; podman --version
+          echo "=== id / subuid / subgid ==="; id; cat /etc/subuid /etc/subgid || true
+          echo "=== umask as the job sees it ==="; umask
+          echo "=== podman info ==="; podman info || true
+      - name: Build host binary
+        run: cargo build --locked --features http-metrics
+      - name: Harness self-checks
+        run: |
+          python3 tests/e2e/check-fixtures.py
+          python3 tests/e2e/check-fixtures.py --live
+      - name: Run the E2E harness exactly as the removed job did
+        env:
+          CONTAINER_ENGINE: podman
+          MQTTX_BIN: target/debug/mqttxchange
+          E2E_ARTIFACTS: target/e2e
+        run: umask 077; tests/e2e/run.sh
+      - name: Directory modes left behind, whatever the outcome
+        if: always()
+        run: |
+          stat -c '%a %n' target target/e2e 2>/dev/null || true
+          find target/e2e -maxdepth 2 -type d -exec stat -c '%a %n' {} + 2>/dev/null | head -40 || true
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diag-e2e-logs
+          # Never generated credentials or TLS fixtures.
+          path: |
+            target/e2e/**/*.log
+            target/e2e/**/failure.txt
+            target/e2e/**/*startup*
