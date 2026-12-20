@@ -7,29 +7,24 @@ permissions:
   contents: read
 jobs:
   diag:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Trace only the config open, nothing truncated
+      - name: Facts
+        run: |
+          . /etc/os-release; echo "OS=$NAME $VERSION_ID ($VERSION_CODENAME)"
+          uname -r
+          command -v podman >/dev/null 2>&1 || { sudo apt-get update -qq; sudo apt-get install -y -qq podman; }
+          podman --version
+          podman info --format '{{.Host.OCIRuntime.Name}} {{.Host.OCIRuntime.Version}}' | head -2
+      - name: The harness probe that fails on ubuntu-latest
         run: |
           set +e
-          IMG=$(python3 -c "import sys; sys.path.insert(0,'tests/e2e'); import lib; print(lib.DEFAULT_BROKER_IMAGE)")
-          podman pull -q "$IMG" >/dev/null 2>&1
-          podman run --rm --network host --user 0:0 --security-opt seccomp=unconfined \
-            --cap-add SYS_PTRACE --entrypoint sh "$IMG" -c '
-              set +e
-              printf "listener 1883 0.0.0.0\npersistence false\n" > /tmp/c.conf
-              chmod 644 /tmp/c.conf
-              apk add --no-cache strace >/dev/null 2>&1 || echo strace-failed
-              strace -f -o /tmp/tr.txt mosquitto -c /tmp/c.conf --test-config >/dev/null 2>&1
-              echo "=== every line mentioning c.conf ==="
-              grep -n "c\.conf" /tmp/tr.txt
-              echo "=== any openat2 at all? ==="
-              grep -c "openat2" /tmp/tr.txt
-              echo "=== last 25 syscalls before exit ==="
-              tail -25 /tmp/tr.txt
-              echo "=== does mosquitto accept --test-config? ==="
-              mosquitto -h 2>&1 | grep -iE "test-config|config file|-c " | head -6
-            '
+          python3 tests/e2e/check-fixtures.py --live 2>&1 | tail -4
+          echo "harness_rc=${PIPESTATUS[0]}"
           exit 0
