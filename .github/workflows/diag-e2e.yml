@@ -11,34 +11,43 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: One container, one uid, bind-mount vs in-container copy
+      - name: Is it seccomp?
         run: |
           set +e
           IMG=$(python3 -c "import sys; sys.path.insert(0,'tests/e2e'); import lib; print(lib.DEFAULT_BROKER_IMAGE)")
           podman pull -q "$IMG" >/dev/null 2>&1
           umask 077
-          BASE=$(mktemp -d -p /tmp mqttx-fixture-XXXXXXXX)
-          mkdir -p "$BASE/live"; chmod 755 "$BASE/live"
+          BASE=$(mktemp -d -p /tmp mqttx-fixture-XXXXXXXX); mkdir -p "$BASE/live"; chmod 755 "$BASE/live"
           CONF="$BASE/live/B1.conf"
-          printf 'listener 1883 0.0.0.0\npersistence false\nlog_type all\nsys_interval 1\n' > "$CONF"
-          chmod 644 "$CONF"
-          echo "### host: $(stat -c '%a %U:%G' "$CONF")  bytes=$(stat -c %s "$CONF")"
-          podman run --rm --network host --user 1883:1883 \
-            -v "$CONF:/mosquitto/config/mosquitto.conf:ro,z" --entrypoint sh "$IMG" -c '
-              set +e
-              echo "id: $(id -u):$(id -g)"
-              echo "stat : $(stat -c "%a %u:%g size=%s" /mosquitto/config/mosquitto.conf)"
-              echo "read : $(head -1 /mosquitto/config/mosquitto.conf)"
-              echo "wc   : $(wc -c < /mosquitto/config/mosquitto.conf)"
-              cp /mosquitto/config/mosquitto.conf /tmp/copy.conf
-              echo "--- mosquitto on the in-container COPY ---"
-              mosquitto -c /tmp/copy.conf --test-config 2>&1; echo "rc_copy=$?"
-              echo "--- mosquitto on the BIND MOUNT (same uid, same binary) ---"
-              mosquitto -c /mosquitto/config/mosquitto.conf --test-config 2>&1; echo "rc_bind=$?"
-              echo "--- which mosquitto / caps ---"
-              command -v mosquitto; ls -l "$(command -v mosquitto)"
-              echo "--- mount line ---"
-              grep mosquitto.conf /proc/self/mountinfo 2>/dev/null | head -3
-            '
-          echo "step_exit=$?"
+          printf 'listener 1883 0.0.0.0\npersistence false\nlog_type all\nsys_interval 1\n' > "$CONF"; chmod 644 "$CONF"
+          M=(-v "$CONF:/mosquitto/config/mosquitto.conf:ro,z" --entrypoint mosquitto "$IMG" -c /mosquitto/config/mosquitto.conf --test-config)
+
+          echo "=== A. default seccomp (expect FAIL) ==="
+          podman run --rm --network host --user 1883:1883 "${M[@]}" 2>&1; echo "rc_default=$?"
+
+          echo "=== B. seccomp=unconfined (the hypothesis) ==="
+          podman run --rm --network host --user 1883:1883 --security-opt seccomp=unconfined "${M[@]}" 2>&1; echo "rc_unconfined=$?"
+
+          echo "=== C. default seccomp, but as root in container ==="
+          podman run --rm --network host "${M[@]}" 2>&1; echo "rc_root=$?"
+
+          echo "=== D. which syscall? strace under unconfined if available ==="
+          podman run --rm --network host --user 1883:1883 --security-opt seccomp=unconfined \
+            --entrypoint sh "$IMG" -c 'command -v strace >/dev/null && echo has-strace || echo no-strace' 2>&1
+
+          echo "=== E. seccomp profile the host would apply ==="
+          ls -l /usr/share/containers/seccomp.json 2>&1
+          python3 - <<'PY' 2>/dev/null
+import json
+try:
+    d = json.load(open("/usr/share/containers/seccomp.json"))
+except Exception as e:
+    print("profile unreadable:", e); raise SystemExit
+names = set()
+for s in d.get("syscalls", []):
+    if s.get("action") in ("SCMP_ACT_ALLOW",):
+        names.update(s.get("names", []))
+for probe in ("openat", "openat2", "open", "faccessat", "faccessat2", "statx"):
+    print(f"  {probe:12} allowed={probe in names}")
+PY
           exit 0
