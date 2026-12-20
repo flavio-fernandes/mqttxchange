@@ -76,6 +76,26 @@ quickstart() {
     step containers-selftest '^Ran |^OK|^FAILED' -- python3 -m unittest discover -s tests/containers -p 'test_*.py'
     step quickstart '^container check:|^teardown:|^quickstart:' -- python3 tests/containers/check.py docker --quickstart
 }
+# Packaging contracts mutate /etc and accounts: never run them on the caller's
+# host, even when the caller is already root. Docker is required, not optional.
+packaging_container() {
+    local started=$SECONDS rc=0
+    docker run --rm --user 0:0 \
+        --env MQTTX_PACKAGING_TEST_CONTAINER=1 --env PYTHONUNBUFFERED=1 \
+        --mount "type=bind,src=$PWD,dst=/src,readonly" --workdir /src \
+        docker.io/library/debian:bookworm-slim sh -ec '
+            apt-get update
+            apt-get install -y --no-install-recommends python3
+            python3 packaging/test-install.py
+        ' || rc=$?
+    if (( rc == 0 )); then
+        printf 'packaging: PASS (%ss including container setup)\n' "$((SECONDS - started))"
+    else
+        printf 'packaging: FAIL (rc=%s, %ss including container setup)\n' "$rc" "$((SECONDS - started))"
+    fi
+    return "$rc"
+}
+packaging() { step packaging '^packaging:' -- packaging_container; }
 case "$mode" in
     lint) lint ;;
     test) test_suite ;;
@@ -84,6 +104,7 @@ case "$mode" in
     hygiene) hygiene ;;
     examples) examples ;;
     quickstart) quickstart ;;
-    all) lint; test_suite; secrets; hygiene; examples; e2e; quickstart ;;
-    *) printf 'usage: scripts/ci-local.sh [lint|test|secrets|hygiene|examples|e2e|quickstart|all]\n' >&2; exit 2 ;;
+    packaging) packaging ;;
+    all) lint; test_suite; packaging; secrets; hygiene; examples; e2e; quickstart ;;
+    *) printf 'usage: scripts/ci-local.sh [lint|test|packaging|secrets|hygiene|examples|e2e|quickstart|all]\n' >&2; exit 2 ;;
 esac

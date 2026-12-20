@@ -38,6 +38,15 @@ jobs:
           key: test-stable
       - run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
       - run: cargo test --locked --all-features
+      - name: Test install and uninstall contracts in a disposable root container
+        timeout-minutes: 5
+        run: scripts/ci-local.sh packaging
+      - name: Preserve packaging contract evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: packaging-logs
+          path: target/ci-local/packaging.log
 
   msrv:
     runs-on: ubuntu-latest
