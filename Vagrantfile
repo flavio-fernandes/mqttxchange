@@ -6,11 +6,14 @@
 # The second command uses an existing checkout or clones main into the guest.
 # It never pulls, resets, or switches branches in an existing checkout.
 
+# Use libvirt without requiring a command-line provider argument.
+ENV["VAGRANT_DEFAULT_PROVIDER"] ||= "libvirt"
+
 Vagrant.configure("2") do |config|
   config.vm.box = "debian/bookworm64"
   config.vm.hostname = "mqttx-dev"
 
-  config.vm.provider "libvirt", primary: true do |lv, override|
+  config.vm.provider "libvirt" do |lv, override|
     lv.memorybacking :access, :mode => "shared"
     lv.memorybacking :source, :type => "memfd"
     # Check host/guest UID mapping before writing through virtiofs.
