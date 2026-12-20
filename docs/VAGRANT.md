@@ -17,7 +17,8 @@ stops provisioning; no hard stage is optional.
 
 Use an x86-64 Linux host with working KVM/libvirt, Vagrant, and the
 `vagrant-libvirt` plugin (`vagrant plugin install vagrant-libvirt`). Your account
-must already have access to libvirt and KVM. The default provider is libvirt; no
+must already have access to libvirt and KVM, and `rsync` must be installed on the
+host for the synced folder. The default provider is libvirt; no
 VirtualBox setup is needed. Internet access is needed for the Debian box,
 packages, Rust toolchains/crates and container images. Docker is installed inside
 the guest, not on the host. Use an otherwise idle VM for the inventory-based tests.
@@ -26,7 +27,9 @@ The default guest has four CPUs and 4096 MiB RAM. Set `NUM_CPUS` and `NUM_MEM_MB
 before creation to override these. Nested virtualization is enabled and the
 machine type is q35.
 
-Cold `vagrant up` timing: not yet measured; this checkpoint is awaiting execution.
+Cold `vagrant up` timing is **not yet measured**. Verification of this checkpoint
+stopped before boot because the test host lacked `rsync`; successful provisioning
+and the full battery remain unverified. This is not a completed VM proof.
 
 ## Provisioners
 
