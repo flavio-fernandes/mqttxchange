@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: What the container actually sees — FIRST, so it cannot be truncated
+      - name: One container, one uid, bind-mount vs in-container copy
         run: |
           set +e
           IMG=$(python3 -c "import sys; sys.path.insert(0,'tests/e2e'); import lib; print(lib.DEFAULT_BROKER_IMAGE)")
@@ -22,36 +22,23 @@ jobs:
           CONF="$BASE/live/B1.conf"
           printf 'listener 1883 0.0.0.0\npersistence false\nlog_type all\nsys_interval 1\n' > "$CONF"
           chmod 644 "$CONF"
-          echo "### host side"
-          stat -c '%a %U:%G %n' "$BASE" "$BASE/live" "$CONF"
-          findmnt -no FSTYPE,OPTIONS --target /tmp
-          echo "### inside the container, exact mount"
+          echo "### host: $(stat -c '%a %U:%G' "$CONF")  bytes=$(stat -c %s "$CONF")"
           podman run --rm --network host --user 1883:1883 \
-            -v "$CONF:/mosquitto/config/mosquitto.conf:ro,z" --entrypoint sh "$IMG" -c \
-            'id; echo "-- stat --"; stat -c "%a %u:%g %n" /mosquitto/config/mosquitto.conf; echo "-- parents --"; stat -c "%a %u:%g %n" /mosquitto /mosquitto/config; echo "-- read --"; head -1 /mosquitto/config/mosquitto.conf'
-          echo "exit=$?"
-          echo "### the real error, in full"
-          podman run --rm --network host --user 1883:1883 \
-            -v "$CONF:/mosquitto/config/mosquitto.conf:ro,z" --entrypoint mosquitto "$IMG" \
-            -c /mosquitto/config/mosquitto.conf --test-config
-          echo "exit=$?"
-          exit 0
-      - name: Variants, full output each
-        run: |
-          set +e
-          printf 'listener 1883 0.0.0.0\npersistence false\nlog_type all\n' > /tmp/flat.conf
-          chmod 644 /tmp/flat.conf
-          IMG=$(python3 -c "import sys; sys.path.insert(0,'tests/e2e'); import lib; print(lib.DEFAULT_BROKER_IMAGE)")
-          umask 077
-          BASE=$(mktemp -d -p /tmp mqttx-fixture-XXXXXXXX)
-          mkdir -p "$BASE/live"; chmod 755 "$BASE/live"
-          CONF="$BASE/live/B1.conf"
-          printf 'listener 1883 0.0.0.0\npersistence false\nlog_type all\n' > "$CONF"; chmod 644 "$CONF"
-          v () { local l="$1"; shift; echo "--- $l"; podman run --rm "$@" --entrypoint mosquitto "$IMG" \
-                 -c /mosquitto/config/mosquitto.conf --test-config 2>&1 | sed 's/^/    /'; echo "    rc=${PIPESTATUS[0]}"; }
-          v "exact"                 --network host --user 1883:1883 -v "$CONF:/mosquitto/config/mosquitto.conf:ro,z"
-          v "dir mount not file"    --network host --user 1883:1883 -v "$BASE/live:/mosquitto/config:ro,z"
-          v "config copied to /tmp root (no 0700 parent)" --network host --user 1883:1883 -v "/tmp/flat.conf:/mosquitto/config/mosquitto.conf:ro,z"
-          chmod 755 "$BASE"
-          v "exact, parent 0755"    --network host --user 1883:1883 -v "$CONF:/mosquitto/config/mosquitto.conf:ro,z"
+            -v "$CONF:/mosquitto/config/mosquitto.conf:ro,z" --entrypoint sh "$IMG" -c '
+              set +e
+              echo "id: $(id -u):$(id -g)"
+              echo "stat : $(stat -c "%a %u:%g size=%s" /mosquitto/config/mosquitto.conf)"
+              echo "read : $(head -1 /mosquitto/config/mosquitto.conf)"
+              echo "wc   : $(wc -c < /mosquitto/config/mosquitto.conf)"
+              cp /mosquitto/config/mosquitto.conf /tmp/copy.conf
+              echo "--- mosquitto on the in-container COPY ---"
+              mosquitto -c /tmp/copy.conf --test-config 2>&1; echo "rc_copy=$?"
+              echo "--- mosquitto on the BIND MOUNT (same uid, same binary) ---"
+              mosquitto -c /mosquitto/config/mosquitto.conf --test-config 2>&1; echo "rc_bind=$?"
+              echo "--- which mosquitto / caps ---"
+              command -v mosquitto; ls -l "$(command -v mosquitto)"
+              echo "--- mount line ---"
+              grep mosquitto.conf /proc/self/mountinfo 2>/dev/null | head -3
+            '
+          echo "step_exit=$?"
           exit 0
