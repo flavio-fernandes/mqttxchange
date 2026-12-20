@@ -1,0 +1,84 @@
+# Changelog
+
+All notable changes to mqttxchange are documented here, grouped for users in
+Keep a Changelog style. This first release records the features and fixes merged
+into main; it is not a roadmap.
+
+## [0.1.0]
+
+### Added
+
+- **Configuration:** strict `brokers.yaml` and `rules.yaml`, with unknown-field,
+  duplicate and topic-filter validation; whole-value environment and `file:`
+  sources, private credential-file checks, and source-aware diagnostics. Offline
+  `--check`, `--print-plan`, `explain` and deterministic virtual-clock `simulate`
+  let users inspect routing without a broker.
+- **Routing:** MQTT 5 client sessions, shared or `unique` per rule reference,
+  wildcard matching, fan-out, topic and payload prefixes, and QoS/retain forwarding.
+  Covered subscriptions are collapsed without deduplicating rules. Empty retained
+  messages remain clears even when a payload prefix is configured. Publish
+  admission waits for full QoS 2 subscription grants on ingress sessions.
+- **Pacing:** independent ingress/egress token buckets and bounded, keep-newest
+  queues, with drop/delay accounting and rate-limited shedding diagnostics.
+  Reconnect uses independent jittered backoff; router-owned queues survive outages.
+- **TLS:** rustls with system trust, optional CA files and mutual TLS identities;
+  local material validation, sanitized failure classifications, and connection
+  probing with `--probe`.
+- **Lifecycle:** validated SIGHUP reload with identity-based reconciliation;
+  unchanged connections, queues and counters are retained where applicable.
+  Invalid reloads keep the running configuration. SIGINT/SIGTERM perform bounded
+  drain; SIGUSR1 dumps counters and SIGUSR2 resets live counters without erasing
+  all-time totals. Linux systemd readiness and watchdog notifications are supported.
+- **Status and observability:** read-only Unix status socket and `status` CLI,
+  JSON/table views, atomic persisted counter snapshots and labelled offline
+  fallback; level-controlled logs and opt-in payload tracing. The optional
+  `http-metrics` feature supplies health, subscription-aware readiness, status
+  and Prometheus endpoints; post-start listener failure does not stop forwarding.
+  Runtime suspected-loop counters/warnings, rewritten-topic limits and negotiated
+  MQTT packet limits expose bounded safety checks.
+- **Packaging:** systemd 237-compatible service unit, checked source-build
+  installer, reload/log helpers, custom service accounts and configuration paths.
+  Default uninstall preserves configuration, counter history and the account;
+  data purge and account removal are separate explicit options.
+- **Containers and development:** static x86-64 musl image build, hardened
+  non-root Compose runtime and a self-contained two-broker demo. The container
+  scenario harness covers routing, pacing, reconnect, authentication, TLS,
+  retained clears, reload, status and loop behavior. The eight-job PR gate
+  includes E2E on Ubuntu 24.04, image/quickstart checks and disposable packaging
+  tests. A Vagrant development VM provides an explicit full-battery provisioner.
+
+### Known limitations
+
+- Brokers must support **MQTT 5**, including Retain As Published; there is no
+  MQTT 3.1.1 fallback. Ingress subscriptions must receive QoS 2 grants.
+- **`throttle` + `queue` trade delivery for freshness.** A shed message already
+  acknowledged to the source broker may never reach the destination. This is
+  not a store-and-forward broker: queues are in memory, sessions use clean start
+  and zero expiry, and reconnect abandons already-admitted unacknowledged work.
+  `forwarded` counts transport admission, not broker acknowledgement. Even
+  nominally unlimited queues have a safety ceiling.
+- Parse-time loop detection is **best-effort within a step budget** (128 endpoint
+  nodes / 100,000 work units). Incomplete analysis warns but permits startup,
+  and some alternating cycles can be missed. The runtime safety net is bounded
+  observation plus topic/packet limits, **not general loop prevention**:
+  suspected-loop detection can miss loops or flag legitimate traffic, and does
+  not drop or deduplicate messages. See [loop behavior](CONFIGURATION.md#runtime-suspected-loops).
+- Overlapping subscriptions where neither filter covers the other can still
+  produce duplicate arrivals on brokers that deliver per matching subscription.
+  A broker may silently discard messages exceeding the advertised receive packet
+  limit; mqttxchange cannot count messages it never receives.
+- HTTP monitoring has no built-in authentication or TLS; protect it externally
+  or bind loopback. Service operation requires Unix. The supplied container build
+  targets x86-64 and does not publish an image to a registry; build it locally.
+- `--probe` checks connection/authentication/TLS, not topic ACLs or end-to-end
+  delivery. A missing mutual-TLS client identity can be classified as
+  `unreachable` rather than `tls-failure`. Snapshot persistence records counters,
+  not queued messages, and a crash can lose counts since the last snapshot.
+- The opt-in live TLS/MQTT Rust suite runs only with `MQTTX_REQUIRE_LIVE=1`, via
+  `scripts/live-smoke.sh` or the Vagrant VM, **not in CI**. This is separate from
+  the hosted container E2E suite, which includes TLS scenarios. IPv6 E2E can
+  explicitly skip when the host does not support it.
+
+Start with the [README quickstart](README.md#quickstart-watch-a-message-cross-two-brokers).
+See [configuration](CONFIGURATION.md), [sessions](MQTT-SESSIONS.md),
+[deployment](DEPLOY.md), and the [E2E harness](tests/e2e/README.md) for exact contracts.

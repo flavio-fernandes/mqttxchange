@@ -10,7 +10,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 DOCS = [Path(name) for name in (
-    "README.md", "ARCHITECTURE.md", "CONFIGURATION.md", "LIFECYCLE.md",
+    "README.md", "CHANGELOG.md", "ARCHITECTURE.md", "CONFIGURATION.md", "LIFECYCLE.md",
     "MQTT-SESSIONS.md", "OBSERVABILITY.md", "STATUS.md", "examples/README.md")]
 
 
