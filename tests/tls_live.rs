@@ -277,8 +277,16 @@ async fn mutual_tls_accepts_the_configured_identity() {
     // Proof the listener really requires the certificate: the same CA without it is
     // rejected at once. The server's alert is often lost to the reset that follows
     // it, so the client may only see the connection drop (see ARCHITECTURE.md).
+    // That drop surfaces at whichever layer notices first, and all three are the
+    // same refusal: a TLS alert we did read (Tls), the reset itself (Network), or
+    // the truncated MQTT handshake left behind by the reset (Protocol). Measured
+    // against mosquitto with `require_certificate true`, Protocol is what rumqttc
+    // reports. Assert the refusal and its speed, not which layer saw it.
     assert!(
-        matches!(reports[1].outcome, Err(Failure::Tls(_) | Failure::Network)),
+        matches!(
+            reports[1].outcome,
+            Err(Failure::Tls(_) | Failure::Network | Failure::Protocol)
+        ),
         "{:?}",
         reports[1].outcome
     );
@@ -305,7 +313,10 @@ async fn wrong_ca_fails_fast_with_a_named_tls_error() {
         elapsed < Duration::from_secs(5),
         "took {elapsed:?}: looks like a timeout"
     );
-    let lines = capture.lines("MQTT unavailable");
+    // A TLS failure is a *rejection*: src/mqtt/session.rs logs "tls-failure" at error
+    // level as "MQTT rejected; ...". "MQTT unavailable" is the info-level line for a
+    // first non-rejection failure and is never emitted on this path.
+    let lines = capture.lines("MQTT rejected");
     assert_eq!(lines.len(), 1, "{lines:?}");
     println!(
         "tls wrong-ca: {} (after {} ms)",
