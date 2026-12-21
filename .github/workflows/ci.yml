@@ -105,12 +105,38 @@ jobs:
             target/e2e/**/failure.txt
 
   image:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+            host: x86_64
+            rust-target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            host: aarch64
+            rust-target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - name: Build static musl image (never publish)
-        run: docker build -f Containerfile -t localhost/mqttxchange:local .
+      - name: Build native static musl image (never publish)
+        env:
+          EXPECTED_HOST: ${{ matrix.host }}
+          RUST_TARGET: ${{ matrix.rust-target }}
+        run: |
+          test "$(uname -m)" = "$EXPECTED_HOST"
+          started=$SECONDS
+          docker build -f Containerfile --build-arg RUST_TARGET="$RUST_TARGET" -t localhost/mqttxchange:local .
+          printf 'IMAGE_SECONDS=%s\n' "$((SECONDS - started))"
+      - name: Verify local image architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          actual=$(docker image inspect --format '{{.Architecture}} {{.Os}}' localhost/mqttxchange:local)
+          printf '%s\n' "$actual"
+          test "$actual" = "$EXPECTED_ARCH linux"
       - name: Check the runtime verifier's failure paths
         run: python3 -m unittest discover -s tests/containers -p 'test_*.py'
       - name: Prove the Compose quickstart and container hardening
