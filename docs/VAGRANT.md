@@ -41,6 +41,8 @@ layers. The final success marker has not yet been reached.
 
 ## Provisioners
 
+The `debian/bookworm64` VM remains amd64-only and builds the amd64 image; the container also supports native arm64 builds outside this VM (see [container operation](../DEPLOY.md#container-operation)).
+
 - **system** runs as root in the guest: native compiler, binutils, musl, CMake,
   OpenSSL development headers, Python, Git, rsync, jq, and Docker Engine with
   Compose/Buildx. It enables Docker and adds `vagrant` to its group.

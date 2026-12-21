@@ -246,10 +246,12 @@ this unit; the local Unix status socket is the monitoring interface.
 
 ## Container operation
 
-The [Containerfile](Containerfile) builds a static **x86-64 musl** binary with
-`http-metrics`, using a multi-stage build and an Alpine runtime. This image targets
-x86-64; other architectures need x86-64 emulation or a different build target.
-Nothing is pushed to a registry. Compose runs UID/GID **10001**, drops **all
+The [Containerfile](Containerfile) builds a static **musl** binary with
+`http-metrics` for **amd64 and arm64**, using a multi-stage build and an Alpine runtime.
+Build each image locally and natively on its own architecture; cross-building and
+emulation are not supported. Nothing is pushed to a registry, and there is no
+multi-arch manifest or single tag serving both architectures.
+Compose runs UID/GID **10001**, drops **all
 capabilities**, sets **no-new-privileges**, and makes the root filesystem read-only.
 These are runtime restrictions: enforce them too if you run the image without Compose.
 

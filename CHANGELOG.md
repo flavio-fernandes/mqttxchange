@@ -4,6 +4,15 @@ All notable changes to mqttxchange are documented here, grouped for users in
 Keep a Changelog style. This first release records the features and fixes merged
 into main; it is not a roadmap.
 
+## [Unreleased]
+
+### Changed
+
+- The supplied container build now targets amd64 and arm64 natively, each on its
+  own architecture, and does not publish an image to a registry; build it locally.
+  Builds are per architecture, with no multi-arch manifest or single tag serving
+  both architectures.
+
 ## [0.1.0]
 
 ### Added
