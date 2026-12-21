@@ -71,7 +71,7 @@ its source broker may never reach the destination. This is not a store-and-forwa
 See [delivery and queue semantics](CONFIGURATION.md#routing-retained-clears-and-runtime-accounting).
 
 Strict YAML, TLS (including mutual TLS), shared or `unique` sessions, topic/payload prefixes,
-best-effort loop detection and optional Prometheus metrics are available in v0.1.0.
+best-effort loop detection and optional Prometheus metrics are available in v0.1.1.
 The [documentation](#documentation) below covers their limits and operation.
 
 ## How you configure it
