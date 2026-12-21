@@ -33,13 +33,20 @@ created guest with uncached guest packages/toolchains but an already cached
 `debian/bookworm64` base box; box download time is not included. It ran `system`
 and `rust`, not `mqttx`.
 
-**Verification is incomplete:** the named `mqttx` provisioner started, but the
-host filesystem filled and libvirt paused the VM during the local-check battery.
-The host had only 7.6 GiB available before the run; that was insufficient. Reserve
-additional host storage for the growing guest disk, build products and container
-layers. The final success marker has not yet been reached.
+**Verified end to end.** `vagrant provision --provision-with mqttx` reaches
+`mqttxchange checks passed.`: a cold `vagrant up` took ~350 s, then the battery ran
+`scripts/ci-local.sh all` plus the full container suite inside the guest (T1-T14,
+including T8b, all PASS; suite ~515 s, within its budget).
+
+**Give the host room first.** An earlier run failed with only 7.6 GiB free: the guest
+disk grew past 8 GiB and libvirt paused the VM on a write error, which looks like a
+hang rather than a disk problem. Start with **25 GiB or more** available, and if a
+guest ever pauses, check `virsh -c qemu:///system domstate <domain> --reason` and
+`df -h` before suspecting the configuration.
 
 ## Provisioners
+
+The `debian/bookworm64` VM remains amd64-only and builds the amd64 image; the container also supports native arm64 builds outside this VM (see [container operation](../DEPLOY.md#container-operation)).
 
 - **system** runs as root in the guest: native compiler, binutils, musl, CMake,
   OpenSSL development headers, Python, Git, rsync, jq, and Docker Engine with
