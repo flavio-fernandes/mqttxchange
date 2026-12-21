@@ -4,7 +4,25 @@ All notable changes to mqttxchange are documented here, grouped for users in
 Keep a Changelog style. This first release records the features and fixes merged
 into main; it is not a roadmap.
 
-## [Unreleased]
+## [0.1.1]
+
+### Fixed
+
+- **`packaging/install.sh` could never complete as an unprivileged user on systemd
+  237**, the oldest supported target. `systemd-analyze verify` was the only systemd
+  call in the script not run through `as_root`; on 237 that tool initialises a
+  manager and creates a cgroup under the caller's session scope, which a normal
+  user cannot do, so the installer aborted at candidate-validation with
+  `Failed to initialize manager: Permission denied`. Found on a real deployment,
+  not in CI: hosted runners and the development VM run systemd 255 and 252, where
+  the unprivileged call succeeds.
+
+### Added
+
+- **Native `linux/arm64` container images.** The `Containerfile` selects its musl
+  target from BuildKit's `TARGETARCH`, and CI builds both architectures on their
+  own native runners. Cross-building and emulation are refused rather than merely
+  unused: the build asserts its target matches the host.
 
 ### Changed
 
