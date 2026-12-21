@@ -179,7 +179,11 @@ else
     unit=${unit//\/etc\/mqttxchange/$config_dir}
     # Verify against the staged executable even on a first install.
     printf '%s\n' "${unit//\/usr\/local\/bin\/mqttxchange/$work\/mqttxchange}" > "$work/mqttxchange.service"
-    systemd-analyze verify "$work/mqttxchange.service"
+    # systemd 237 (the oldest supported target) initialises a manager for `verify` and tries
+    # to create a cgroup under the caller's session scope, which an unprivileged user cannot
+    # do: "Failed to create /user.slice/.../init.scope control group: Permission denied".
+    # Every other systemd call here is already as_root; this one was the outlier.
+    as_root systemd-analyze verify "$work/mqttxchange.service"
     verify_binary "$work/mqttxchange"
     printf '%s\n' "$unit" > "$work/mqttxchange.service"
 fi
