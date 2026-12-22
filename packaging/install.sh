@@ -4,6 +4,18 @@ set -Eeuo pipefail
 umask 077
 stage=arguments
 work=
+# Administrative tools (groupadd, useradd, userdel, groupdel) live in /usr/sbin or
+# /sbin, which a non-root PATH omits on Debian and its derivatives. They are only ever
+# invoked through as_root, where sudo's secure_path finds them, so checking the
+# caller's bare PATH tested the wrong thing and aborted the documented unprivileged
+# run with "missing required command: groupadd" on a host that has it. Measured on
+# debian/bookworm64: PATH=/usr/local/bin:/usr/bin:/bin:/usr/games.
+for dir in /usr/sbin /sbin; do
+    if [[ -d $dir ]]; then
+        case ":$PATH:" in *":$dir:"*) ;; *) PATH="$PATH:$dir" ;; esac
+    fi
+done
+export PATH
 cleanup() {
     local rc=$?
     trap - EXIT
@@ -66,6 +78,13 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd -- "$root"
 stage=toolchain
 for tool in cargo rustc; do command -v "$tool" >/dev/null || fail "missing $tool; install the crate's supported Rust toolchain"; done
+# The TLS backend (aws-lc-rs) compiles C and assembly, so the release build needs a C
+# compiler and CMake as well as a Rust toolchain. --dry-run already promises to require
+# build tools; without this check the run reaches stage=build and dies inside cargo with
+# a cmake or cc error that never names the package the operator is missing.
+command -v cc >/dev/null || command -v gcc >/dev/null || command -v clang >/dev/null \
+    || fail 'missing a C compiler (cc, gcc or clang); on Debian/Ubuntu: apt-get install build-essential'
+command -v cmake >/dev/null || fail 'missing cmake; on Debian/Ubuntu: apt-get install cmake'
 minimum=
 while IFS= read -r line; do
     if [[ $line =~ ^rust-version[[:space:]]*=[[:space:]]*\"([0-9]+\.[0-9]+(\.[0-9]+)?)\" ]]; then
@@ -99,6 +118,22 @@ run() {
 }
 as_root() {
     if (( EUID == 0 )); then run "$@"; else run sudo -n -- "$@"; fi
+}
+# Read-only, and deliberately NOT routed through run(): a dry run must predict the
+# same thing a real one would do. The config directory is 0750 root:<group>, so the
+# invoking user cannot stat inside it; `[[ -e ]]` therefore reported "absent" for
+# files that were plainly there, the seeding branch ran, and the privileged `ln`
+# died with "File exists" at stage=configuration. That broke DEPLOY.md's promise
+# that re-running preserves live YAML, for every unprivileged operator. The
+# container suite cannot see it because its tests run as root, where the plain
+# test succeeds. Measured on debian/bookworm64: /etc/mqttxchange is
+# drwxr-x--- root:995 and the invoking user is in neither.
+config_file_exists() {
+    if (( EUID == 0 )); then
+        [[ -e $1 ]]
+    else
+        sudo -n test -e "$1" 2>/dev/null
+    fi
 }
 # systemd, not a shell, interprets the optional environment file. Credentials are
 # never sourced, echoed, or supplied on a command line. The probe has its own IDs.
@@ -153,7 +188,7 @@ fi
 stage=configuration
 as_root install -d -o 0 -g "$service_group" -m 0750 -- "$config_dir"
 for file in brokers rules; do
-    if [[ -e $config_dir/$file.yaml ]]; then
+    if config_file_exists "$config_dir/$file.yaml"; then
         printf 'install: preserving existing %s/%s.yaml (contents and permissions)\n' "$config_dir" "$file"
     elif $dry_run; then
         printf 'DRY-RUN: seed %s/%s.yaml from examples/%s.example.yaml at 0640 %s:%s only if absent\n' "$config_dir" "$file" "$file" "$service_user" "$service_group"

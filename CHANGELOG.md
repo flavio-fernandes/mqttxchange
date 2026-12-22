@@ -8,6 +8,30 @@ into main; it is not a roadmap.
 
 ### Fixed
 
+- **`packaging/install.sh` could not complete a single documented run as an
+  unprivileged operator.** Three independent defects, all found by running it in a
+  throwaway VM against real systemd 252, and all invisible to the container suite:
+  - `groupadd` and `useradd` were required by name, but they live in `/usr/sbin`,
+    which a non-root `PATH` omits on Debian and its derivatives. The run aborted at
+    `stage=prerequisites` with `missing required command: groupadd` on a host that
+    has it. Both are only ever invoked through `as_root`, where sudo's `secure_path`
+    finds them, so the check was testing the wrong `PATH` entirely.
+    `packaging/uninstall.sh` had the same defect for `userdel`/`groupdel`, behind
+    `--remove-user`.
+  - The configuration directory is `0750 root:<group>`, so the invoking user cannot
+    stat inside it. Existence was tested unprivileged, reported live config as
+    absent, took the seeding branch, and the privileged `ln` then failed with
+    `ln: failed to create hard link: File exists` at `stage=configuration` — breaking
+    the documented promise that re-running preserves operator YAML.
+  - No build tool was ever checked, although `--dry-run` printed that it required
+    them. The TLS backend compiles C and assembly, so a machine with only a Rust
+    toolchain reached `stage=build` and died inside cargo with a cmake or cc error
+    naming no package.
+
+  The container suite passed throughout: its tests run as root with `/usr/sbin`
+  injected into `PATH`, so it is structurally blind to the unprivileged path that
+  `DEPLOY.md` tells operators to use.
+
 - **The README still said the container image targets x86-64.** Native `linux/arm64`
   images landed in 0.1.1 and `DEPLOY.md` was corrected then, but the README's
   quickstart was missed, so the most-read file in the repository contradicted the

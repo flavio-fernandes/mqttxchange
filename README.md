@@ -102,6 +102,12 @@ packaging/install.sh --dry-run
 packaging/install.sh
 ```
 
+**Expect the first real run to stop, and that is correct.** It seeds
+`/etc/mqttxchange/brokers.yaml` and `rules.yaml` from the examples, which point at
+reserved `*.invalid` hosts, and then refuses to activate because `--probe` cannot
+reach them. Put your own brokers in those two files and run it again: the service is
+enabled only once `--check` and `--probe` both pass against real endpoints.
+
 [DEPLOY](DEPLOY.md) covers what the installer verifies, custom service accounts,
 uninstalling, and container operation.
 
