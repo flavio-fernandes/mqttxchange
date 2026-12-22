@@ -4,7 +4,7 @@ All notable changes to mqttxchange are documented here, grouped for users in
 Keep a Changelog style. This first release records the features and fixes merged
 into main; it is not a roadmap.
 
-## [Unreleased]
+## [0.1.2]
 
 ### Fixed
 
@@ -62,6 +62,20 @@ into main; it is not a roadmap.
   packaging and quickstart steps and so implied a toolchain-only run.
 - `CONTRIBUTING.md` and the pull-request template now spell Clippy with `--locked`,
   matching CI and `scripts/ci-local.sh`.
+- **CI no longer runs the whole gate twice for every pull request.** `on: push:` had
+  no branch filter, so a push to a PR branch started all nine jobs once for the push
+  and once for `pull_request`, on separate runners that the concurrency group cannot
+  collapse because their `github.ref` differs. That doubled CI minutes per push and
+  doubled the exposure to any intermittent failure — a duplicate run hung in `e2e`
+  for over half an hour while the `pull_request` run of the same commit went green,
+  and the hung duplicate alone left the pull request showing an unfinished check.
+  `main` and `v*` tags keep their own run.
+- The four GitHub Dependabot advisories against `rustls-webpki` 0.102.8 were
+  re-verified against the published sources and dismissed as `not_used`. They are
+  the copy `rumqttc` carries for its `Error::WebPki` variant alone; the active
+  verifier is `rustls-webpki` 0.103.17, at or beyond every patched version. No
+  dependency moved, `deny.toml` records the evidence, and `cargo deny` still
+  enforces the same advisories through its ignore list.
 
 ## [0.1.1]
 
