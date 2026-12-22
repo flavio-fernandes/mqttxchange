@@ -43,8 +43,9 @@ stops the foreground stack; `docker compose down` (or `podman compose down`)
 removes its containers. Add `--volumes` to discard persisted status counters.
 No broker or metrics port is published to your host. The anonymous, plaintext
 brokers are isolated demo services, **not a production security configuration**.
-The image targets **x86-64**; see [container operation](DEPLOY.md#container-operation)
-for architecture, mounts, healthchecks and runtime restrictions.
+The image builds natively for **amd64 and arm64**, one architecture per build; see
+[container operation](DEPLOY.md#container-operation) for architecture, mounts,
+healthchecks and runtime restrictions.
 
 ## Why you might want it
 
@@ -71,8 +72,38 @@ its source broker may never reach the destination. This is not a store-and-forwa
 See [delivery and queue semantics](CONFIGURATION.md#routing-retained-clears-and-runtime-accounting).
 
 Strict YAML, TLS (including mutual TLS), shared or `unique` sessions, topic/payload prefixes,
-best-effort loop detection and optional Prometheus metrics are available in v0.1.1.
+best-effort loop detection and optional Prometheus metrics are all implemented.
 The [documentation](#documentation) below covers their limits and operation.
+
+## Install
+
+There are no prebuilt binaries and nothing is published to a registry or to
+crates.io, so you build it yourself. You need a stable Rust toolchain (**1.88 or
+newer**), a C compiler and linker, and CMake — the TLS backend compiles C and
+assembly.
+
+```sh
+git clone https://github.com/flavio-fernandes/mqttxchange
+cd mqttxchange
+cargo build --release --locked
+./target/release/mqttxchange --version
+```
+
+That one binary is the whole program; copy it wherever you like. Add
+`--features http-metrics` if you want the optional HTTP health, readiness and
+Prometheus endpoints.
+
+For a managed `systemd` service — dedicated account, config directory, reload and
+log helpers — run the installer **on the machine that will run it**, not on a
+newer distribution whose binary you then copy:
+
+```sh
+packaging/install.sh --dry-run
+packaging/install.sh
+```
+
+[DEPLOY](DEPLOY.md) covers what the installer verifies, custom service accounts,
+uninstalling, and container operation.
 
 ## How you configure it
 

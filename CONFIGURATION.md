@@ -563,17 +563,21 @@ once and terminates. Library routing events and counters are documented below.
 ## Contributor verification
 
 Run `scripts/ci-local.sh all` for formatting, strict Clippy, locked Rust tests,
-the executable secret-documentation proof, tracked-file hygiene, recursive
-example checks and their regression tests, plus hermetic harness checks and the
-MQTT session test binary. **It does not run the container scenario suite.**
+the disposable-container packaging contracts, the executable secret-documentation
+proof, tracked-file hygiene, recursive example checks and their regression tests,
+hermetic harness checks, the MQTT session test binary, and the real Docker Compose
+quickstart. The packaging and quickstart steps need Docker daemon access, so `all`
+is not a toolchain-only run. **It does not run the container scenario suite**
+(`tests/e2e/run.sh`).
 Opt-in live-broker Rust tests skip unless `MQTTX_REQUIRE_LIVE=1` is set; installing
 a container engine alone does not enable them. The separate container entry point
 and prerequisites are in the [E2E harness reference](tests/e2e/README.md).
 
-Individual `lint`, `test`, `secrets`, `hygiene`, `examples` and `e2e` modes select
-those steps; `e2e` here means the hermetic harness checks/session tests, not
-`tests/e2e/run.sh`. Output is verdict lines, with full step output under
-`target/ci-local/<step>.log`; failures print the last 40 lines and log path.
+Individual `lint`, `test`, `packaging`, `secrets`, `hygiene`, `examples`, `e2e` and
+`quickstart` modes select those steps; `e2e` here means the hermetic harness
+checks/session tests, not `tests/e2e/run.sh`. Output is verdict lines, with full
+step output under `target/ci-local/<step>.log`; failures print the last 40 lines
+and log path.
 `Cargo.lock` pins dependencies; the minimum supported Rust version is 1.88.
 
 `scripts/check-examples.sh` recursively checks every YAML pair in `examples/`,

@@ -71,8 +71,10 @@ jobs:
         run: printf 'minutes=%s\n' "$(python3 tests/e2e/budgets.py)" >> "$GITHUB_OUTPUT"
 
   e2e:
-    # Ubuntu 26.04's container stack fails Mosquitto config opens (EACCES).
-    # Keep this pin: operator diagnostics C12f-DIAGNOSTICS.md, Addendum 3.
+    # Keep this pin. Under this harness (rootless Podman) Mosquitto's config
+    # open() returns EACCES on Ubuntu 26.04. The scope is this harness, not
+    # containers generally: the Docker-based image and quickstart jobs run
+    # Mosquitto under Compose on ubuntu-latest, already 26.04, and pass.
     runs-on: ubuntu-24.04
     needs: e2e-budget
     timeout-minutes: ${{ fromJSON(needs.e2e-budget.outputs.minutes) }}

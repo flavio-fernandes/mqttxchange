@@ -5,7 +5,7 @@
 ## Checklist
 
 - [ ] `cargo fmt --all -- --check` clean
-- [ ] `cargo clippy --all-targets --all-features -- -D warnings` clean
+- [ ] `cargo clippy --locked --all-targets --all-features -- -D warnings` clean
 - [ ] `cargo test --locked --all-features` green
 - [ ] No `unsafe`, and no `.unwrap()`/`.expect()` in `src/` outside startup code
 - [ ] Error messages name the file, the line and what was expected

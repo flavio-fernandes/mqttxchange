@@ -14,7 +14,7 @@ with released versions before starting helps avoid duplicated work and unnecessa
 Everything here is enforced by CI, so you'll see it fail if you skip it:
 
 - `cargo fmt --all -- --check`
-- `cargo clippy --all-targets --all-features -- -D warnings`
+- `cargo clippy --locked --all-targets --all-features -- -D warnings`
 - `cargo test --locked --all-features`
 - `#![forbid(unsafe_code)]` — there is no `unsafe` in this project, and there won't be
 - no `.unwrap()` or `.expect()` in `src/` outside startup code; return a typed error instead
