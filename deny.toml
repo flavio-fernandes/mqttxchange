@@ -15,6 +15,29 @@ version = 2
 # must be upgraded, never justified by these exceptions. Review by 2027-03-14.
 # cargo audit does not read these cargo-deny exceptions and will still report
 # the old package; this is a documented reachability acceptance, not remediation.
+# GitHub Dependabot does the same, from Cargo.lock, and cannot be taught about
+# them either: it reports GHSA-82j2-j2ch-gfr8 (high), GHSA-pwjx-qhcg-rvj4,
+# GHSA-xgp8-3hg3-c2mh and GHSA-965h-392x-2mh5 -- the same four as
+# RUSTSEC-2026-0104/0049/0099/0098 above. Expect them in the Security tab and on
+# every push; a green weekly audit is not a contradiction.
+#
+# Re-verified 2026-12-22 against the published sources, not from memory:
+#   - rumqttc 0.25.0 AND 0.25.1: the only `webpki` reference in all of src/ is
+#     `WebPki(#[from] webpki::Error)` at src/tls.rs:42, an error variant behind
+#     #[cfg(feature = "use-rustls")]. No verification, CRL or path-building call.
+#   - 0.25.1 (newest, 2025-11-21) still declares rustls-webpki "0.102.8", so
+#     bumping rumqttc still cannot fix this.
+#   - rustls-webpki 0.102.8 (2024-09-09) remains the last 0.102.x; every fix is
+#     in 0.103.10/0.103.12/0.103.13, and ^0.102.8 cannot resolve to 0.103.x, so
+#     no lock bump remediates the duplicate either.
+#   - The active verifier is rustls 0.23.48 -> rustls-webpki 0.103.17, at or
+#     beyond all four patched versions.
+# On that evidence the four GitHub alerts were dismissed as `not_used` on
+# 2026-12-22, each carrying a comment that points back here. Dismissal changes
+# nothing for cargo-deny, which still enforces the RUSTSEC side through the
+# ignore list below: if an exception is dropped the audit fails again, by design.
+# Dependabot will raise a NEW alert if the resolved version changes, so a fresh
+# alert on this package means re-doing the reachability check, not re-dismissing.
 ignore = [
     { id = "RUSTSEC-2026-0049", reason = "Accepted by flaviof-bot (C12b), 2026-12-14: old webpki is only rumqttc's error type, not its verifier. Its faulty CRL distribution-point matching is never called; mqttxchange supplies no CRLs and the active verifier is patched webpki 0.103.17. See review conditions above." },
     { id = "RUSTSEC-2026-0098", reason = "Accepted by flaviof-bot (C12b), 2026-12-14: old webpki is only rumqttc's error type. Its URI name-constraint verification is never called; certificate paths are verified by rustls using patched webpki 0.103.17. See review conditions above." },
