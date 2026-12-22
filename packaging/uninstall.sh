@@ -4,6 +4,18 @@
 set -Eeuo pipefail
 umask 077
 stage=arguments
+# Administrative tools (groupadd, useradd, userdel, groupdel) live in /usr/sbin or
+# /sbin, which a non-root PATH omits on Debian and its derivatives. They are only ever
+# invoked through as_root, where sudo's secure_path finds them, so checking the
+# caller's bare PATH tested the wrong thing. Here it is userdel/groupdel behind
+# --remove-user, which aborted with "missing required command: userdel" on a host
+# that has it. Measured on debian/bookworm64: PATH=/usr/local/bin:/usr/bin:/bin:/usr/games.
+for dir in /usr/sbin /sbin; do
+    if [[ -d $dir ]]; then
+        case ":$PATH:" in *":$dir:"*) ;; *) PATH="$PATH:$dir" ;; esac
+    fi
+done
+export PATH
 cleanup() {
     local rc=$?
     trap - EXIT

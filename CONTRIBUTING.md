@@ -48,7 +48,10 @@ end-to-end harness reference.
    This needs Docker daemon access and network access to the image registry and Debian
    package repositories. A missing engine or failed setup is a failure, never a skip.
    The suite uses real filesystem/account operations and toolchain/service-manager
-   doubles; it does not prove a live systemd service. Never run it directly on a host
+   doubles; it does not prove a live systemd service. It also runs as **root** with
+   `/usr/sbin` on `PATH`, so it cannot see defects that only an unprivileged operator
+   hits — three such bugs reached a release before a VM run found them. Prove changes
+   to `packaging/` against real systemd in a throwaway VM, not only here. Never run it directly on a host
    or remove its disposable-container guard. CI runs it in the existing `test` job.
    Only the verdict and elapsed seconds (including setup) print locally on success;
    full output is in `target/ci-local/packaging.log`. Failure prints the last 40 lines

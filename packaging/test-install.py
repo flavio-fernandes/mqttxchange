@@ -81,12 +81,17 @@ class InstallTests(unittest.TestCase):
         self.base.chmod(0o755)
         self.repo = self.base / 'repo'
         self.repo.mkdir(mode=0o755)
-        shutil.copytree(ROOT / 'packaging', self.repo / 'packaging')
+        shutil.copytree(ROOT / 'packaging', self.repo / 'packaging',
+                        ignore=shutil.ignore_patterns('.install.lock'))
         shutil.copytree(ROOT / 'examples', self.repo / 'examples')
         shutil.copy(ROOT / 'Cargo.toml', self.repo / 'Cargo.toml')
         self.bin = self.base / 'bin'
         self.bin.mkdir()
-        for name in ('cargo', 'rustc', 'systemctl', 'systemd-run', 'systemd-analyze', 'journalctl'):
+        # cc and cmake are presence-only checks in the installer (command -v), so the
+        # doubles are never executed; the catch-all in STUB stays the loud failure if
+        # a future change actually invokes one.
+        for name in ('cargo', 'rustc', 'cc', 'cmake', 'systemctl', 'systemd-run',
+                     'systemd-analyze', 'journalctl'):
             path = self.bin / name
             path.write_text(STUB)
             path.chmod(0o755)
@@ -133,6 +138,42 @@ class InstallTests(unittest.TestCase):
                 self.assertNotIn('cargo build', self.calls())
                 self.assertFalse(self.config.exists())
                 del self.env[f'MQTTX_TEST_{tool}']
+
+    def test_build_tools_checked_before_build(self):
+        """A missing C compiler or CMake is named at stage=toolchain, not inside cargo."""
+        for name, wanted in (('cc', 'build-essential'), ('cmake', 'apt-get install cmake')):
+            with self.subTest(tool=name):
+                (self.bin / name).unlink()
+                # Precondition: the double was the only one on PATH. If the container
+                # ever ships a real toolchain this test proves nothing, so say so.
+                found = shutil.which(name, path=self.env['PATH'])
+                self.assertIsNone(found, f'INCONCLUSIVE: a real {name} at {found} masks the check')
+                result = self.run_install(rc=1)
+                self.assertIn(wanted, result.stderr)
+                self.assertIn('during toolchain', result.stderr)
+                self.assertNotIn('cargo build', self.calls())
+                self.assertFalse(self.config.exists())
+                self.assertFalse((self.repo / 'target').exists())
+                (self.bin / name).write_text(STUB)
+                (self.bin / name).chmod(0o755)
+
+    def test_admin_tools_found_without_sbin_on_path(self):
+        """groupadd and useradd live in /usr/sbin, which a non-root PATH omits.
+
+        This harness normally injects /usr/sbin into PATH, which is exactly why the
+        suite could not see the real failure: on debian/bookworm64 an ordinary user
+        gets PATH=/usr/local/bin:/usr/bin:/bin:/usr/games and the installer aborted
+        at stage=prerequisites with "missing required command: groupadd".
+        """
+        stripped = [d for d in self.env['PATH'].split(':') if d not in ('/usr/sbin', '/sbin')]
+        # Precondition: without the sbin directories the tools really are unreachable,
+        # or this test would pass whether or not the fix is present.
+        found = shutil.which('groupadd', path=':'.join(stripped))
+        self.assertIsNone(found, f'INCONCLUSIVE: groupadd reachable at {found} without /usr/sbin')
+        self.env['PATH'] = ':'.join(stripped)
+        result = self.run_install()
+        self.assertNotIn('missing required command', result.stderr)
+        self.assertIn('install: PASS', result.stdout)
 
     def test_prerelease_rejected(self):
         self.env['MQTTX_TEST_RUSTC'] = '1.88.0-nightly'
@@ -290,12 +331,17 @@ class UninstallTests(unittest.TestCase):
         self.base.chmod(0o755)
         self.repo = self.base / 'repo'
         self.repo.mkdir(mode=0o755)
-        shutil.copytree(ROOT / 'packaging', self.repo / 'packaging')
+        shutil.copytree(ROOT / 'packaging', self.repo / 'packaging',
+                        ignore=shutil.ignore_patterns('.install.lock'))
         shutil.copytree(ROOT / 'examples', self.repo / 'examples')
         shutil.copy(ROOT / 'Cargo.toml', self.repo / 'Cargo.toml')
         self.bin = self.base / 'bin'
         self.bin.mkdir()
-        for name in ('cargo', 'rustc', 'systemctl', 'systemd-run', 'systemd-analyze', 'journalctl'):
+        # cc and cmake are presence-only checks in the installer (command -v), so the
+        # doubles are never executed; the catch-all in STUB stays the loud failure if
+        # a future change actually invokes one.
+        for name in ('cargo', 'rustc', 'cc', 'cmake', 'systemctl', 'systemd-run',
+                     'systemd-analyze', 'journalctl'):
             path = self.bin / name
             path.write_text(STUB)
             path.chmod(0o755)
