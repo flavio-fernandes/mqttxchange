@@ -93,6 +93,41 @@ That one binary is the whole program; copy it wherever you like. Add
 `--features http-metrics` if you want the optional HTTP health, readiness and
 Prometheus endpoints.
 
+### Or build it in a container and keep only the binary
+
+If you would rather not install a Rust toolchain at all, build inside a throwaway
+container and copy the finished binary out. `podman` and `docker` are
+interchangeable here — swap the name and the commands are identical.
+
+```sh
+git clone https://github.com/flavio-fernandes/mqttxchange
+cd mqttxchange
+podman build -f Containerfile -t mqttxchange-build .
+id=$(podman create mqttxchange-build)
+mkdir -p target/release
+podman cp "$id:/usr/local/bin/mqttxchange" target/release/mqttxchange
+podman rm "$id"
+podman rmi mqttxchange-build
+./target/release/mqttxchange --version
+```
+
+The binary this leaves you is **better than the `cargo build` one for shipping
+elsewhere**: it is statically linked against musl (`static-pie linked` — no
+interpreter, no shared libraries), so it runs on any Linux of the same architecture
+whatever its glibc, and it is built with `--features http-metrics`, so the optional
+HTTP endpoints are already compiled in.
+
+The container and the tagged image are both removed above, but the engine still
+holds the build stage as a dangling image plus the `rust` and `alpine` base layers —
+roughly 4 GB. `podman image prune` reclaims the dangling stage; add `-a` to drop the
+base images too. Podman also prints `HEALTHCHECK is not supported for OCI image
+format and will be ignored`, which is expected and irrelevant when all you want is
+the binary.
+
+The image builds for the **host architecture only** — the
+[`Containerfile`](Containerfile) refuses a cross-build or emulation — so run this on
+a machine of the architecture you are targeting.
+
 For a managed `systemd` service — dedicated account, config directory, reload and
 log helpers — run the installer **on the machine that will run it**, not on a
 newer distribution whose binary you then copy:

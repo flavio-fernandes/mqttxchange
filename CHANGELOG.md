@@ -39,6 +39,12 @@ into main; it is not a roadmap.
 
 ### Added
 
+- The README's install path assumed you were willing to install a Rust toolchain.
+  It now also documents building inside a throwaway container and copying the binary
+  out, which needs only `podman` or `docker`. The extracted binary is statically
+  linked against musl and carries `http-metrics`, so it is the better one to copy to
+  another machine.
+
 - **An `Install` section in the README.** The only route to a binary the README
   described was the Compose demo, and it then showed `mqttxchange explain …` without
   ever saying how that binary reached `PATH`. There are no prebuilt binaries and no
