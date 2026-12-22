@@ -286,6 +286,9 @@ The image contains CA roots for TLS brokers; supply credentials at runtime (see
 
 The static image and Compose check run in a **separate CI job**. The hosted `e2e`
 job runs `tests/e2e/run.sh` with a feature-enabled host binary on every PR. It is
-pinned to `ubuntu-24.04` because Ubuntu 26.04's container stack makes Mosquitto's
-config `open()` return `EACCES`. The suite also runs locally. Dependency advisory, license and source checks
+pinned to `ubuntu-24.04`, and that pin should stay: under this harness, which uses
+rootless Podman, Mosquitto's config `open()` returns `EACCES` on Ubuntu 26.04. The
+scope is that harness, not containers generally — the Docker-based `image` and
+`quickstart` jobs run Mosquitto under Compose on `ubuntu-latest`, which is already
+26.04, and pass. The suite also runs locally. Dependency advisory, license and source checks
 (`cargo deny --locked check`) run weekly and on manual dispatch, not on every PR.

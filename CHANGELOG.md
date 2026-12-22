@@ -4,6 +4,35 @@ All notable changes to mqttxchange are documented here, grouped for users in
 Keep a Changelog style. This first release records the features and fixes merged
 into main; it is not a roadmap.
 
+## [Unreleased]
+
+### Fixed
+
+- **The README still said the container image targets x86-64.** Native `linux/arm64`
+  images landed in 0.1.1 and `DEPLOY.md` was corrected then, but the README's
+  quickstart was missed, so the most-read file in the repository contradicted the
+  release it shipped with.
+
+### Added
+
+- **An `Install` section in the README.** The only route to a binary the README
+  described was the Compose demo, and it then showed `mqttxchange explain …` without
+  ever saying how that binary reached `PATH`. There are no prebuilt binaries and no
+  published crate, so it now says to build from source and names the prerequisites.
+
+### Changed
+
+- The `e2e` runner pin is explained by scope rather than by a blanket claim about
+  Ubuntu 26.04. The `EACCES` on Mosquitto's config open is specific to that
+  harness's rootless Podman; the Docker-based `image` and `quickstart` jobs run
+  Mosquitto under Compose on `ubuntu-latest`, already 26.04, and pass. The pin
+  stays, and the comment no longer cites an operator file absent from the repository.
+- `CONFIGURATION.md`'s contributor-verification list, which `MQTT-SESSIONS.md`
+  cites as the authority for what `scripts/ci-local.sh all` runs, omitted the
+  packaging and quickstart steps and so implied a toolchain-only run.
+- `CONTRIBUTING.md` and the pull-request template now spell Clippy with `--locked`,
+  matching CI and `scripts/ci-local.sh`.
+
 ## [0.1.1]
 
 ### Fixed
