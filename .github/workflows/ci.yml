@@ -1,7 +1,17 @@
 name: CI
 
+# A bare `push:` fires on every branch, so a PR branch ran the whole nine-job gate
+# TWICE -- once for the push and once for the pull_request -- on separate runners
+# that the concurrency group below cannot collapse, because their github.ref
+# differs (refs/heads/<branch> vs refs/pull/<n>/merge). That doubled CI minutes per
+# push and doubled the exposure to any intermittent failure: on #47 the
+# pull_request run went green while its duplicate push run hung in e2e, and the
+# duplicate alone left the PR showing an unfinished check.
+# main and release tags still get their own post-merge run.
 on:
   push:
+    branches: [main]
+    tags: ['v*']
   pull_request:
 
 permissions:
